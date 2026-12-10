@@ -1,0 +1,1911 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DAILY DRM REBUILD RAMADHANFSH 2026</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Chart.js & SheetJS (XLSX) & Lucide Icons -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Firebase Cloud Sync (Optional when hosted online) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, collection, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+    const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+    const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let hasSeededInitialData = false;
+
+    function getRecordsCollectionRef() {
+      if (!db || !currentUser) return null;
+      return collection(db, 'artifacts', appId, 'public', 'data', 'daily_drm_records');
+    }
+
+    async function persistRecordToCloud(record) {
+      try {
+        if (typeof window.saveRecordsToBrowserStorage === 'function') {
+          window.saveRecordsToBrowserStorage();
+        }
+      } catch (_) {}
+
+      if (!currentUser || !db) return false;
+      try {
+        const docId = `row_${String(record.no).padStart(4, '0')}`;
+        const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'daily_drm_records', docId);
+        await setDoc(docRef, {
+          no: Number(record.no) || 0,
+          vendor: String(record.vendor || ''),
+          projectType: String(record.projectType || ''),
+          nodeId: String(record.nodeId || ''),
+          fdtId: String(record.fdtId || ''),
+          noDrawing: String(record.noDrawing || ''),
+          nodeName: String(record.nodeName || ''),
+          hpExt: Number(record.hpExt) || 0,
+          hpNew: Number(record.hpNew) || 0,
+          totalHp: Number(record.totalHp) || 0,
+          kebutuhanCore: record.kebutuhanCore ?? '',
+          dateReview: String(record.dateReview || ''),
+          dateApproved: String(record.dateApproved || ''),
+          remaks: String(record.remaks || ''),
+          generalStatus: String(record.generalStatus || ''),
+          linkGdrive: String(record.linkGdrive || ''),
+          updatedAt: Date.now()
+        }, { merge: true });
+        if (typeof window.updateAutosaveIndicator === 'function') {
+          window.updateAutosaveIndicator('Tersimpan Cloud & Browser');
+        }
+        return true;
+      } catch (err) {
+        console.error('Gagal menyimpan ke Firestore:', err);
+        return false;
+      }
+    }
+
+    window.persistRecordToCloud = persistRecordToCloud;
+
+    async function syncAllRecordsToCloud() {
+      try {
+        if (typeof window.saveRecordsToBrowserStorage === 'function') {
+          window.saveRecordsToBrowserStorage();
+        }
+      } catch (_) {}
+
+      if (!currentUser || !db || !Array.isArray(window.drmRecords)) {
+        return { synced: 0, mode: 'browser' };
+      }
+
+      let syncedCount = 0;
+      for (const rec of window.drmRecords) {
+        const ok = await persistRecordToCloud(rec);
+        if (ok) syncedCount++;
+      }
+      return { synced: syncedCount, mode: 'cloud' };
+    }
+    window.syncAllRecordsToCloud = syncAllRecordsToCloud;
+
+    async function initCloudPersistence() {
+      if (!firebaseConfig) {
+        if (typeof window.updateAutosaveIndicator === 'function') {
+          window.updateAutosaveIndicator('Autosave Browser Aktif');
+        }
+        return;
+      }
+      try {
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        if (initialAuthToken) {
+          await signInWithCustomToken(auth, initialAuthToken);
+        } else {
+          await signInAnonymously(auth);
+        }
+        currentUser = auth.currentUser;
+        if (!currentUser) return;
+
+        const colRef = getRecordsCollectionRef();
+        if (!colRef) return;
+
+        onSnapshot(colRef, async (snapshot) => {
+          if (snapshot.empty) {
+            if (!hasSeededInitialData && Array.isArray(window.drmRecords)) {
+              hasSeededInitialData = true;
+              for (const rec of window.drmRecords) {
+                await persistRecordToCloud(rec);
+              }
+            }
+            return;
+          }
+
+          const cloudMap = new Map();
+          snapshot.forEach((docSnap) => {
+            const d = docSnap.data();
+            if (d && typeof d.no !== 'undefined') {
+              cloudMap.set(Number(d.no), {
+                no: Number(d.no),
+                vendor: d.vendor || '',
+                projectType: d.projectType || '',
+                nodeId: d.nodeId || '',
+                fdtId: d.fdtId || '',
+                noDrawing: d.noDrawing || '',
+                nodeName: d.nodeName || '',
+                hpExt: Number(d.hpExt) || 0,
+                hpNew: Number(d.hpNew) || 0,
+                totalHp: Number(d.totalHp) || 0,
+                kebutuhanCore: d.kebutuhanCore ?? '',
+                dateReview: d.dateReview || '',
+                dateApproved: d.dateApproved || '',
+                remaks: d.remaks || '',
+                generalStatus: d.generalStatus || '',
+                linkGdrive: d.linkGdrive || ''
+              });
+            }
+          });
+
+          if (cloudMap.size > 0 && Array.isArray(window.drmRecords)) {
+            const merged = window.drmRecords.map(item =>
+              cloudMap.has(Number(item.no)) ? cloudMap.get(Number(item.no)) : item
+            );
+            const existingNos = new Set(merged.map(r => Number(r.no)));
+            cloudMap.forEach((val, key) => {
+              if (!existingNos.has(key)) merged.push(val);
+            });
+            merged.sort((a, b) => Number(a.no) - Number(b.no));
+            window.drmRecords.splice(0, window.drmRecords.length, ...merged);
+            if (typeof window.saveRecordsToBrowserStorage === 'function') {
+              window.saveRecordsToBrowserStorage();
+            }
+            if (typeof window.populateFilters === 'function') window.populateFilters();
+            if (typeof window.renderTable === 'function') window.renderTable();
+          }
+        }, (err) => {
+          console.error('Kesalahan sinkronisasi Firestore:', err);
+        });
+      } catch (err) {
+        console.error('Inisialisasi cloud storage gagal:', err);
+      }
+    }
+
+    initCloudPersistence();
+  </script>
+
+  <style>
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.55);
+    }
+
+    /* Sticky table header with solid background so it never disappears on scroll */
+    .table-container thead th {
+      position: sticky;
+      top: 0;
+      z-index: 25;
+      background-color: #0d5c4d !important;
+      color: #ffffff !important;
+      box-shadow: inset 0 -1px 0 rgba(6, 78, 59, 0.85);
+    }
+    .table-container thead th.th-total-hp {
+      background-color: #065f46 !important;
+    }
+    .table-container thead th.th-status {
+      background-color: #b45309 !important;
+    }
+    .table-container thead th.th-gdrive {
+      background-color: #3f6212 !important;
+    }
+
+    /* High contrast light-mode overrides */
+    html:not(.dark) body {
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    html:not(.dark) .badge-status-approved {
+      background-color: #dcfce7;
+      color: #15803d;
+      border-color: #86efac;
+    }
+    html:not(.dark) .badge-status-review {
+      background-color: #fef3c7;
+      color: #b45309;
+      border-color: #fcd34d;
+    }
+    html:not(.dark) .badge-status-revise {
+      background-color: #ffedd5;
+      color: #c2410c;
+      border-color: #fdba74;
+    }
+    html:not(.dark) .badge-status-reject {
+      background-color: #fee2e2;
+      color: #b91c1c;
+      border-color: #fca5a5;
+    }
+    html:not(.dark) .badge-project-type {
+      background-color: #e0f2fe;
+      color: #0369a1;
+      border-color: #7dd3fc;
+    }
+    html:not(.dark) .link-gdrive-pill {
+      background-color: #ecfeff;
+      color: #0e7490;
+      border-color: #67e8f9;
+    }
+    html:not(.dark) .link-gdrive-pill:hover {
+      background-color: #cffafe;
+      color: #155e75;
+    }
+  </style>
+</head>
+<body class="bg-[#060b16] text-slate-100 font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200 transition-colors duration-200">
+
+  <!-- TOP HEADER BAR -->
+  <header class="sticky top-0 z-30 bg-white/95 dark:bg-[#080f1e]/95 backdrop-blur border-b border-slate-200 dark:border-slate-800/80 shadow-sm">
+    <div class="w-full max-w-none px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand / Clickable Photo Logo -->
+      <div class="flex items-center gap-3">
+        <div
+          onclick="document.getElementById('brandLogoInput').click()"
+          title="Klik untuk mengganti foto profil"
+          class="group relative w-10 h-10 rounded-full overflow-hidden ring-2 ring-cyan-400/80 bg-white shadow-lg shadow-cyan-500/20 shrink-0 cursor-pointer select-none"
+        >
+          <img
+            id="brandLogoImg"
+            src="Ramadhan Fasyach (1)_4.jpg"
+            alt="Foto Profil Ramadhan Fasyach"
+            onerror="handleBrandLogoError(this)"
+            class="w-full h-full object-cover object-top"
+          />
+          <svg
+            id="brandLogoFallback"
+            viewBox="0 0 100 100"
+            class="hidden w-full h-full bg-white"
+            aria-label="Ramadhan Fasyach"
+          >
+            <circle cx="50" cy="50" r="50" fill="#ffffff" />
+            <!-- Jas & Kemeja -->
+            <path d="M16 98 C18 74, 34 68, 50 68 C66 68, 82 74, 84 98 Z" fill="#1e293b" />
+            <polygon points="41,68 59,68 54,88 46,88" fill="#f8fafc" />
+            <polygon points="48,71 52,71 54,94 46,94" fill="#0f172a" />
+            <!-- Leher & Wajah -->
+            <rect x="43" y="54" width="14" height="16" rx="5" fill="#eab696" />
+            <ellipse cx="50" cy="41" rx="17" ry="20" fill="#f1c2a3" />
+            <!-- Rambut -->
+            <path d="M32 38 C31 20, 44 15, 55 17 C65 19, 69 27, 68 38 C65 29, 58 26, 48 26 C40 26, 35 30, 32 38 Z" fill="#0f172a" />
+            <!-- Mata, Alis & Senyum -->
+            <path d="M39 36 Q43 34 46 36" stroke="#0f172a" stroke-width="1.8" fill="none" stroke-linecap="round" />
+            <path d="M54 36 Q57 34 61 36" stroke="#0f172a" stroke-width="1.8" fill="none" stroke-linecap="round" />
+            <circle cx="43" cy="39.5" r="1.8" fill="#0f172a" />
+            <circle cx="57" cy="39.5" r="1.8" fill="#0f172a" />
+            <path d="M45 49 Q50 52.5 55 49" stroke="#9a5b48" stroke-width="1.8" fill="none" stroke-linecap="round" />
+          </svg>
+          <div class="absolute inset-0 bg-slate-950/60 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+            <i data-lucide="camera" class="w-4 h-4 text-white"></i>
+          </div>
+          <input
+            id="brandLogoInput"
+            type="file"
+            accept="image/*"
+            onchange="handleBrandLogoUpload(event)"
+            class="hidden"
+          />
+        </div>
+        <h1 class="text-base sm:text-lg md:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+          DAILY DRM REBUILD RAMADHANFSH 2026
+        </h1>
+      </div>
+
+      <!-- Unified Action Menu + Corner Theme Toggle -->
+      <div class="flex items-center gap-2 ml-auto">
+        <span id="autosaveStatusBadge" class="hidden xl:inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+          ● Tersimpan otomatis
+        </span>
+
+        <!-- Unified Action Group -->
+        <div class="inline-flex flex-wrap items-center rounded-xl bg-slate-200/80 dark:bg-slate-900/90 p-1 border border-slate-300 dark:border-slate-800 shadow-sm gap-1">
+          <button onclick="openAddModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition cursor-pointer">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            <span>Tambah Data</span>
+          </button>
+          <button id="toggleChartBtn" onclick="toggleChartSection()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300/80 dark:border-slate-700 transition cursor-pointer">
+            <i id="toggleChartIcon" data-lucide="eye-off" class="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400"></i>
+            <span id="toggleChartLabel">Sembunyikan Chart</span>
+          </button>
+          <button onclick="exportToExcel()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition cursor-pointer">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>Export Excel (.xlsx)</span>
+          </button>
+        </div>
+
+        <!-- Theme Toggle Icon Button at Far Right Corner -->
+        <button id="themeToggleBtn" onclick="toggleTheme()" title="Ganti Mode Gelap / Terang" aria-label="Ganti Mode Gelap / Terang" class="w-9 h-9 rounded-xl bg-slate-200/90 dark:bg-slate-900 hover:bg-slate-300 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 flex items-center justify-center text-amber-500 dark:text-amber-400 transition cursor-pointer shadow-sm">
+          <i id="themeToggleIcon" data-lucide="sun" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN WIDE WORKSPACE (DASHBOARD MONITORING) -->
+  <main id="dashboardWorkspace" class="w-full max-w-none px-2 sm:px-4 py-3 space-y-3">
+
+    <!-- KPI CARDS ROW -->
+    <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+      <div class="rounded-xl bg-white dark:bg-[#0d1628] border border-slate-200 dark:border-slate-800/90 p-3.5 shadow-sm">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">TOTAL NODE / BARIS</div>
+        <div id="kpiTotalNodes" class="text-2xl font-extrabold text-slate-900 dark:text-white mt-1">0</div>
+        <div id="kpiNodeSub" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Nomor urut aktif</div>
+      </div>
+
+      <div class="rounded-xl bg-white dark:bg-[#0d1628] border border-slate-200 dark:border-slate-800/90 p-3.5 shadow-sm">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">TOTAL HP</div>
+        <div id="kpiTotalHp" class="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1">0</div>
+        <div class="text-[11px] text-cyan-700 dark:text-cyan-400/90 mt-0.5">HP EXT + HP NEW</div>
+      </div>
+
+      <div class="rounded-xl bg-white dark:bg-[#0d1628] border border-slate-200 dark:border-slate-800/90 p-3.5 shadow-sm">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">TOTAL HP EXT</div>
+        <div id="kpiHpExt" class="text-2xl font-extrabold text-sky-600 dark:text-sky-400 mt-1">0</div>
+        <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Existing Homepass</div>
+      </div>
+
+      <div class="rounded-xl bg-white dark:bg-[#0d1628] border border-slate-200 dark:border-slate-800/90 p-3.5 shadow-sm">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">TOTAL HP NEW</div>
+        <div id="kpiHpNew" class="text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-1">0</div>
+        <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">New Homepass</div>
+      </div>
+
+      <div class="rounded-xl bg-white dark:bg-[#0d1628] border border-slate-200 dark:border-slate-800/90 p-3.5 shadow-sm">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">TOTAL KEBUTUHAN CORE</div>
+        <div id="kpiCore" class="text-2xl font-extrabold text-purple-600 dark:text-purple-400 mt-1">0</div>
+        <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Core Feeder</div>
+      </div>
+
+      <div class="rounded-xl bg-white dark:bg-[#0d1628] border border-slate-200 dark:border-slate-800/90 p-3.5 shadow-sm">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">GENERAL STATUS</div>
+        <div class="flex items-baseline gap-1.5 mt-1">
+          <span id="kpiApproved" class="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">0</span>
+          <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">Approved</span>
+        </div>
+        <div id="kpiOtherStatus" class="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5">Review/Revise: 0</div>
+      </div>
+    </section>
+
+    <!-- CHART SECTION (COLLAPSIBLE) -->
+    <section id="chartSection" class="space-y-3">
+      <!-- Dedicated Chart & Interactive Summary Card: Ringkasan Per Vendor & Project Type -->
+      <div class="rounded-xl bg-white dark:bg-[#0d1628] border border-slate-200 dark:border-slate-800/90 p-3.5 shadow-sm space-y-3">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div class="shrink-0">
+            <div class="flex items-center gap-2">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">CHART RINGKASAN PER VENDOR & PROJECT TYPE</h2>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30">INTERAKTIF</span>
+            </div>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Klik tombol vendor atau batang chart untuk memfilter tabel secara instan</p>
+          </div>
+          <div id="vendorSummaryPills" class="flex flex-wrap items-center gap-1.5"></div>
+        </div>
+
+        <div class="relative w-full h-52 sm:h-60 pt-1 border-t border-slate-200/80 dark:border-slate-800/80">
+          <canvas id="vendorProjectTypeChartCanvas"></canvas>
+        </div>
+      </div>
+
+      <!-- Existing Charts Row -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+        <!-- Bar Chart Vendor -->
+        <div class="lg:col-span-8 rounded-xl bg-white dark:bg-[#0d1628] border border-slate-200 dark:border-slate-800/90 p-3.5 shadow-sm flex flex-col">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <div>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">CHART TOTAL HP & JUMLAH NODE PER VENDOR</h2>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">Menyesuaikan otomatis dengan filter & data aktif</p>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30">HP vs NODE</span>
+          </div>
+          <div class="relative w-full h-56 sm:h-64">
+            <canvas id="vendorChartCanvas"></canvas>
+          </div>
+        </div>
+
+        <!-- Doughnut Status + Project Type Breakdown -->
+        <div class="lg:col-span-4 rounded-xl bg-white dark:bg-[#0d1628] border border-slate-200 dark:border-slate-800/90 p-3.5 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <div>
+                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">CHART GENERAL STATUS</h2>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">Sebaran status review & approval</p>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">STATUS</span>
+            </div>
+            <div class="relative w-full h-40">
+              <canvas id="statusChartCanvas"></canvas>
+            </div>
+          </div>
+          <div class="mt-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <div class="text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1.5">Distribusi Project Type</div>
+            <div id="projectTypeBars" class="space-y-1.5 max-h-24 overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SEARCH & FILTER TOOLBAR (INCLUDING FILTER BY TANGGAL) -->
+    <section class="rounded-xl bg-white dark:bg-[#0d1628] border border-slate-200 dark:border-slate-800/90 p-2.5 shadow-sm">
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Search Box ("search") -->
+        <div class="relative flex-1 min-w-[200px]">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input
+            id="searchInput"
+            type="text"
+            placeholder="search"
+            oninput="renderTable()"
+            class="w-full pl-9 pr-3 py-2 rounded-lg text-xs bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700/80 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-cyan-500"
+          />
+        </div>
+
+        <!-- Filter Vendor -->
+        <select id="filterVendor" onchange="renderTable()" class="px-3 py-2 rounded-lg text-xs font-medium bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700/80 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-cyan-500">
+          <option value="">Semua Vendor</option>
+        </select>
+
+        <!-- Filter Project Type -->
+        <select id="filterProjectType" onchange="renderTable()" class="px-3 py-2 rounded-lg text-xs font-medium bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700/80 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-cyan-500">
+          <option value="">Semua Project Type</option>
+        </select>
+
+        <!-- Filter General Status -->
+        <select id="filterStatus" onchange="renderTable()" class="px-3 py-2 rounded-lg text-xs font-medium bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700/80 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-cyan-500">
+          <option value="">Semua General Status</option>
+          <option value="0.1 On Process Review">0.1 On Process Review</option>
+          <option value="0.2 Revise By Vendor">0.2 Revise By Vendor</option>
+          <option value="0.3 Done Approved">0.3 Done Approved</option>
+          <option value="0.5 Reject">0.5 Reject</option>
+        </select>
+
+        <!-- Filter By Tanggal -->
+        <div class="inline-flex items-center rounded-lg bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700/80 overflow-visible relative">
+          <select id="filterDateField" onchange="renderTable()" class="px-2.5 py-2 text-xs font-medium bg-transparent text-slate-800 dark:text-slate-200 border-r border-slate-300 dark:border-slate-700/80 focus:outline-none">
+            <option value="any">Tgl Review / Approved</option>
+            <option value="dateReview">Date Review</option>
+            <option value="dateApproved">Date Approved</option>
+          </select>
+          <div class="relative flex items-center">
+            <input
+              id="filterDateInput"
+              type="text"
+              placeholder="Filter tanggal / bulan..."
+              oninput="renderTable()"
+              class="w-40 sm:w-44 pl-2.5 pr-7 py-2 text-xs bg-transparent text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none"
+            />
+            <button type="button" onclick="openCalendarPicker('filterDateInput', this)" title="Pilih Tanggal dari Kalender" class="absolute right-1.5 text-slate-400 hover:text-cyan-500 p-1 cursor-pointer">
+              <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Reset Button -->
+        <button onclick="resetFilters()" class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 transition cursor-pointer">
+          Reset
+        </button>
+      </div>
+    </section>
+
+    <!-- MAIN DATA TABLE -->
+    <section class="rounded-xl bg-white dark:bg-[#0d1628] border border-slate-200 dark:border-slate-800/90 shadow-sm">
+      <!-- Sticky Table Top Title Bar (stays pinned under top header when scrolling page) -->
+      <div class="sticky top-[57px] z-20 rounded-t-xl bg-white/95 dark:bg-[#0d1628]/95 backdrop-blur px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">TABEL LENGKAP — DAILY PROGRES REBUILD 2026</span>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <span class="text-slate-600 dark:text-slate-400">Total HP Filtered: <strong id="filteredHpTotal" class="text-emerald-600 dark:text-emerald-400 font-bold">0</strong></span>
+          <span id="filteredRowCountBadge" class="px-2.5 py-0.5 rounded-full font-semibold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30">0 / 0 Baris</span>
+          <button type="button" onclick="document.getElementById('syncExcelFileInput').click()" title="Sinkronkan langsung dengan file .xlsx Anda" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 transition cursor-pointer">
+            <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+            <span>Sinkron Excel</span>
+          </button>
+          <input id="syncExcelFileInput" type="file" accept=".xlsx,.xls,.csv" onchange="handleExcelSyncUpload(event)" class="hidden" />
+        </div>
+      </div>
+
+      <div class="table-container overflow-x-auto overflow-y-auto max-h-[calc(100vh-110px)] rounded-b-xl">
+        <table class="w-full text-xs text-left border-collapse whitespace-nowrap">
+          <thead class="sticky top-0 z-25 bg-[#0d5c4d]">
+            <tr class="bg-[#0d5c4d] text-white text-[11px] font-bold uppercase tracking-wider select-none">
+              <th class="px-3 py-3 text-center border-r border-emerald-800/60 bg-[#0d5c4d]">NO</th>
+              <th class="px-3 py-3 text-center border-r border-emerald-800/60 bg-[#0d5c4d]">VENDOR</th>
+              <th class="px-3 py-3 text-center border-r border-emerald-800/60 bg-[#0d5c4d]">PROJECT TYPE</th>
+              <th class="px-3 py-3 text-center border-r border-emerald-800/60 bg-[#0d5c4d]">NODE ID</th>
+              <th class="px-3 py-3 text-center border-r border-emerald-800/60 bg-[#0d5c4d]">FDT ID</th>
+              <th class="px-3 py-3 text-center border-r border-emerald-800/60 bg-[#0d5c4d]">NO DRAWING</th>
+              <th class="px-4 py-3 text-left border-r border-emerald-800/60 bg-[#0d5c4d]">NODE NAME</th>
+              <th class="px-3 py-3 text-center border-r border-emerald-800/60 bg-[#0d5c4d]">HP EXT</th>
+              <th class="px-3 py-3 text-center border-r border-emerald-800/60 bg-[#0d5c4d]">HP NEW</th>
+              <th class="th-total-hp px-3 py-3 text-center border-r border-emerald-800/60 bg-[#065f46]">TOTAL HP</th>
+              <th class="px-3 py-3 text-center border-r border-emerald-800/60 bg-[#0d5c4d]">KEBUTUHAN CORE</th>
+              <th class="px-3 py-3 text-center border-r border-emerald-800/60 bg-[#0d5c4d]">DATE REVIEW</th>
+              <th class="px-3 py-3 text-center border-r border-emerald-800/60 bg-[#0d5c4d]">DATE APPROVED</th>
+              <th class="px-4 py-3 text-left border-r border-emerald-800/60 bg-[#0d5c4d]">REMAKS</th>
+              <th class="th-status px-3 py-3 text-center border-r border-emerald-800/60 bg-[#b45309]">GENERAL STATUS</th>
+              <th class="th-gdrive px-4 py-3 text-left border-r border-emerald-800/60 bg-[#3f6212]">LINK GDRIVE VENDOR</th>
+              <th class="px-3 py-3 text-center bg-[#0d5c4d]">AKSI</th>
+            </tr>
+          </thead>
+          <tbody id="drmTableBody" class="divide-y divide-slate-200 dark:divide-slate-800/80"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- ADD / EDIT MODAL -->
+  <div id="recordModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 overflow-y-auto">
+    <div class="w-full max-w-4xl rounded-2xl bg-white dark:bg-[#0d1628] border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden my-auto">
+      <div class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <h3 id="modalTitle" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Tambah Baris Baru</h3>
+        <button onclick="closeRecordModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="recordForm" onsubmit="handleSaveRecord(event)" class="p-5 space-y-4 text-xs">
+        <input type="hidden" id="editOriginalNo" value="" />
+
+        <!-- Row 1: Primary Key Fields -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">
+              NO <span class="text-rose-500">*</span>
+            </label>
+            <input
+              id="fieldNo"
+              type="number"
+              readonly
+              required
+              title="Nomor otomatis"
+              class="w-full px-3 py-2 rounded-lg font-mono font-bold bg-slate-200/80 dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 cursor-not-allowed focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">
+              VENDOR <span class="text-rose-500">*</span>
+            </label>
+            <select id="fieldVendor" required class="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500">
+              <option value="BMLM">BMLM</option>
+              <option value="FIBERHOME">FIBERHOME</option>
+              <option value="KESA">KESA</option>
+              <option value="MKN">MKN</option>
+              <option value="NJS">NJS</option>
+              <option value="RPS">RPS</option>
+              <option value="SMT">SMT</option>
+              <option value="TPN">TPN</option>
+              <option value="ZTE">ZTE</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">
+              PROJECT TYPE <span class="text-rose-500">*</span>
+            </label>
+            <select id="fieldProjectType" required class="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500">
+              <option value="AE">AE</option>
+              <option value="CQT">CQT</option>
+              <option value="MDU">MDU</option>
+              <option value="MFD">MFD</option>
+              <option value="QODN">QODN</option>
+              <option value="REGULER">REGULER</option>
+              <option value="UG">UG</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">
+              NODE ID <span class="text-rose-500">*</span>
+            </label>
+            <input id="fieldNodeId" type="text" required placeholder="Contoh: DLC02500" class="w-full px-3 py-2 rounded-lg font-mono uppercase bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500" />
+          </div>
+        </div>
+
+        <!-- Row 2: Dates with Indonesian Calendar Picker -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">DATE REVIEW</label>
+            <div class="relative">
+              <input id="fieldDateReview" type="text" placeholder="Contoh: 10 September 2026" class="w-full pl-3 pr-9 py-2 rounded-lg bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500" />
+              <button type="button" onclick="openCalendarPicker('fieldDateReview', this)" class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-500 p-1 cursor-pointer">
+                <i data-lucide="calendar" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">DATE APPROVED</label>
+            <div class="relative">
+              <input id="fieldDateApproved" type="text" placeholder="Contoh: 14 September 2026" class="w-full pl-3 pr-9 py-2 rounded-lg bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500" />
+              <button type="button" onclick="openCalendarPicker('fieldDateApproved', this)" class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-500 p-1 cursor-pointer">
+                <i data-lucide="calendar" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 3: FDT ID, No Drawing, Kebutuhan Core -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">FDT ID</label>
+            <input id="fieldFdtId" type="text" placeholder="Contoh: FLC1100" class="w-full px-3 py-2 rounded-lg font-mono uppercase bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500" />
+          </div>
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">NO DRAWING</label>
+            <input id="fieldNoDrawing" type="text" placeholder="Contoh: ZTE_3_PC_01801_0" class="w-full px-3 py-2 rounded-lg font-mono bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500" />
+          </div>
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">KEBUTUHAN CORE</label>
+            <input id="fieldKebutuhanCore" type="number" min="0" placeholder="0" class="w-full px-3 py-2 rounded-lg font-mono bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500" />
+          </div>
+        </div>
+
+        <!-- Row 4: Node Name -->
+        <div>
+          <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">
+            NODE NAME <span class="text-rose-500">*</span>
+          </label>
+          <input id="fieldNodeName" type="text" required placeholder="Nama Cluster / Lokasi Node" class="w-full px-3 py-2 rounded-lg uppercase bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500" />
+        </div>
+
+        <!-- Row 5: HP EXT, HP NEW, TOTAL HP, GENERAL STATUS -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">HP EXT</label>
+            <input id="fieldHpExt" type="number" min="0" value="0" oninput="recalcModalTotalHp()" class="w-full px-3 py-2 rounded-lg font-mono bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500" />
+          </div>
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">HP NEW</label>
+            <input id="fieldHpNew" type="number" min="0" value="0" oninput="recalcModalTotalHp()" class="w-full px-3 py-2 rounded-lg font-mono bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500" />
+          </div>
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">TOTAL HP (OTOMATIS)</label>
+            <input id="fieldTotalHp" type="number" readonly value="0" class="w-full px-3 py-2 rounded-lg font-mono font-bold bg-slate-200/80 dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 cursor-not-allowed" />
+          </div>
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">GENERAL STATUS</label>
+            <select id="fieldGeneralStatus" class="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500">
+              <option value="0.1 On Process Review">0.1 On Process Review</option>
+              <option value="0.2 Revise By Vendor">0.2 Revise By Vendor</option>
+              <option value="0.3 Done Approved">0.3 Done Approved</option>
+              <option value="0.5 Reject">0.5 Reject</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Row 6: Remaks & Link GDrive -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">REMAKS</label>
+            <input id="fieldRemaks" type="text" placeholder="Catatan review / revisi" class="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500" />
+          </div>
+          <div>
+            <label class="block font-bold uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-400 mb-1">LINK GDRIVE VENDOR</label>
+            <input id="fieldLinkGdrive" type="url" placeholder="https://..." class="w-full px-3 py-2 rounded-lg font-mono bg-slate-50 dark:bg-[#080f1e] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500" />
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2">
+          <button type="button" onclick="closeRecordModal()" class="px-4 py-2 rounded-lg font-semibold bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 cursor-pointer">
+            Batal
+          </button>
+          <button type="submit" class="px-5 py-2 rounded-lg font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-md cursor-pointer">
+            Simpan Perubahan
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- INDONESIAN POPUP CALENDAR WIDGET -->
+  <div id="calendarPopup" class="fixed z-[60] hidden w-64 rounded-xl bg-white dark:bg-[#111c33] border border-slate-200 dark:border-slate-700 shadow-2xl p-3 text-xs select-none">
+    <div class="flex items-center justify-between mb-2">
+      <span id="calMonthYearLabel" class="font-bold text-slate-800 dark:text-slate-100">September 2026</span>
+      <div class="flex items-center gap-1">
+        <button type="button" onclick="shiftCalendarMonth(-1)" class="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer">&lt;</button>
+        <button type="button" onclick="shiftCalendarMonth(1)" class="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer">&gt;</button>
+      </div>
+    </div>
+    <div class="grid grid-cols-7 text-center text-[10px] font-bold text-slate-400 mb-1">
+      <span>M</span><span>S</span><span>S</span><span>R</span><span>K</span><span>J</span><span>S</span>
+    </div>
+    <div id="calDaysGrid" class="grid grid-cols-7 gap-0.5 text-center"></div>
+    <div class="mt-2 pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
+      <button type="button" onclick="selectCalendarToday()" class="text-blue-600 dark:text-cyan-400 font-semibold hover:underline cursor-pointer">Hari ini</button>
+      <button type="button" onclick="closeCalendarPicker()" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">Tutup</button>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toastBanner" class="fixed bottom-4 right-4 z-[70] hidden items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-800 text-white border border-slate-700 shadow-xl text-xs font-semibold">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+    <span id="toastMessage">Tersimpan</span>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. BRAND LOGO & PROFILE PHOTO HANDLERS
+    // =========================================================================
+    const BRAND_LOGO_STORAGE_KEY = 'daily_drm_brand_logo_ramadhanfsh_v1';
+
+    function handleBrandLogoError(imgEl) {
+      if (!imgEl) return;
+      const step = Number(imgEl.dataset.fallbackStep || '0');
+      if (step === 0) {
+        imgEl.dataset.fallbackStep = '1';
+        imgEl.src = 'Ramadhan Fasyach (1)_3.jpg';
+      } else if (step === 1) {
+        imgEl.dataset.fallbackStep = '2';
+        imgEl.src = 'Ramadhan Fasyach (1).jpg';
+      } else {
+        imgEl.classList.add('hidden');
+        const fallbackSvg = document.getElementById('brandLogoFallback');
+        if (fallbackSvg) fallbackSvg.classList.remove('hidden');
+      }
+    }
+
+    function handleBrandLogoUpload(event) {
+      const file = event?.target?.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        const dataUrl = e.target?.result;
+        if (!dataUrl) return;
+        const imgEl = document.getElementById('brandLogoImg');
+        const fallbackSvg = document.getElementById('brandLogoFallback');
+        if (imgEl) {
+          imgEl.src = dataUrl;
+          imgEl.classList.remove('hidden');
+        }
+        if (fallbackSvg) fallbackSvg.classList.add('hidden');
+        try {
+          localStorage.setItem(BRAND_LOGO_STORAGE_KEY, dataUrl);
+        } catch (_) {}
+        if (typeof showToast === 'function') {
+          showToast('Foto profil header berhasil diperbarui!');
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function loadSavedBrandLogo() {
+      try {
+        const savedDataUrl = localStorage.getItem(BRAND_LOGO_STORAGE_KEY);
+        if (savedDataUrl) {
+          const imgEl = document.getElementById('brandLogoImg');
+          const fallbackSvg = document.getElementById('brandLogoFallback');
+          if (imgEl) {
+            imgEl.src = savedDataUrl;
+            imgEl.classList.remove('hidden');
+          }
+          if (fallbackSvg) fallbackSvg.classList.add('hidden');
+        }
+      } catch (_) {}
+    }
+
+    // =========================================================================
+    // 2. COMPLETE DATASET (151 RECORDS EXACT MATCH FROM EXCEL)
+    // =========================================================================
+    const BROWSER_STORAGE_KEY = 'daily_drm_rebuild_ramadhanfsh_2026_exact_v6';
+    const MONTHS_ID = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+
+    const DEFAULT_DRM_RECORDS = [
+      { no: 1, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA63900', fdtId: 'FPB06D04', noDrawing: 'ZTE_3_PC_01798_0', nodeName: 'GRIYA ASRI CAKUNG (3) (RW 08)', hpExt: 344, hpNew: 0, totalHp: 344, kebutuhanCore: 1, dateReview: '24 Agustus 2026', dateApproved: '27 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: 'https://drive.google.com/drive/folders/1cL-T1Q17B4yW8e-w-y-T1' },
+      { no: 2, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA63900', fdtId: 'FPB06D05', noDrawing: 'ZTE_3_PC_01799_0', nodeName: 'GRIYA ASRI CAKUNG (4) (RW 08)', hpExt: 458, hpNew: 0, totalHp: 458, kebutuhanCore: 1, dateReview: '24 Agustus 2026', dateApproved: '27 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 3, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA63900', fdtId: 'FPB06D06', noDrawing: 'ZTE_3_PC_01800_0', nodeName: 'GRIYA ASRI CAKUNG (5) (RW 08)', hpExt: 363, hpNew: 0, totalHp: 363, kebutuhanCore: 1, dateReview: '24 Agustus 2026', dateApproved: '27 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 4, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA63900', fdtId: 'FPB06D07', noDrawing: 'ZTE_3_PC_01801_0', nodeName: 'GRIYA ASRI CAKUNG (6) (RW 08)', hpExt: 318, hpNew: 0, totalHp: 318, kebutuhanCore: 1, dateReview: '24 Agustus 2026', dateApproved: '27 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 5, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA63900', fdtId: 'FPB06D08', noDrawing: 'ZTE_3_PC_01802_0', nodeName: 'GRIYA ASRI CAKUNG (7) (RW 08)', hpExt: 334, hpNew: 0, totalHp: 334, kebutuhanCore: 1, dateReview: '24 Agustus 2026', dateApproved: '27 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 6, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA63900', fdtId: 'FPB06D09', noDrawing: 'ZTE_3_PC_01803_0', nodeName: 'GRIYA ASRI CAKUNG (8) (RW 08)', hpExt: 393, hpNew: 0, totalHp: 393, kebutuhanCore: 1, dateReview: '24 Agustus 2026', dateApproved: '27 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 7, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA63900', fdtId: 'FPB06D10', noDrawing: 'ZTE_3_PC_01804_0', nodeName: 'GRIYA ASRI CAKUNG (9) (RW 08)', hpExt: 292, hpNew: 0, totalHp: 292, kebutuhanCore: 1, dateReview: '24 Agustus 2026', dateApproved: '27 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 8, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA63900', fdtId: 'FPB06D11', noDrawing: 'ZTE_3_PC_01805_0', nodeName: 'GRIYA ASRI CAKUNG (10) (RW 08)', hpExt: 310, hpNew: 0, totalHp: 310, kebutuhanCore: 1, dateReview: '24 Agustus 2026', dateApproved: '27 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 9, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA63900', fdtId: 'FPB06D12', noDrawing: 'ZTE_3_PC_01806_0', nodeName: 'GRIYA ASRI CAKUNG (11) (RW 08)', hpExt: 296, hpNew: 0, totalHp: 296, kebutuhanCore: 1, dateReview: '24 Agustus 2026', dateApproved: '27 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 10, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK06100', fdtId: 'FPB06D01', noDrawing: 'SMT_3_PC_00481_0', nodeName: 'PERUM TAMAN HARAPAN BARU (1)', hpExt: 342, hpNew: 25, totalHp: 367, kebutuhanCore: 4, dateReview: '25 Agustus 2026', dateApproved: '28 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 11, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK06100', fdtId: 'FPB06D02', noDrawing: 'SMT_3_PC_00482_0', nodeName: 'PERUM TAMAN HARAPAN BARU (2)', hpExt: 325, hpNew: 18, totalHp: 343, kebutuhanCore: 4, dateReview: '25 Agustus 2026', dateApproved: '28 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 12, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK06100', fdtId: 'FPB06D03', noDrawing: 'SMT_3_PC_00483_0', nodeName: 'PERUM TAMAN HARAPAN BARU (3)', hpExt: 298, hpNew: 12, totalHp: 310, kebutuhanCore: 4, dateReview: '25 Agustus 2026', dateApproved: '28 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 13, vendor: 'RPS', projectType: 'MFD', nodeId: 'DPK11400', fdtId: 'FPK11D01', noDrawing: 'RPS_3_PC_00311_0', nodeName: 'VILLA MUTIARA GADING (1)', hpExt: 274, hpNew: 14, totalHp: 288, kebutuhanCore: 3, dateReview: '26 Agustus 2026', dateApproved: '29 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 14, vendor: 'RPS', projectType: 'MFD', nodeId: 'DPK11400', fdtId: 'FPK11D02', noDrawing: 'RPS_3_PC_00312_0', nodeName: 'VILLA MUTIARA GADING (2)', hpExt: 288, hpNew: 20, totalHp: 308, kebutuhanCore: 3, dateReview: '26 Agustus 2026', dateApproved: '29 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 15, vendor: 'FIBERHOME', projectType: 'MFD', nodeId: 'DPB20100', fdtId: 'FPB20D01', noDrawing: 'FH_3_PC_00201_0', nodeName: 'GRAND WISATA CLUSTER WATER GARDEN', hpExt: 412, hpNew: 32, totalHp: 444, kebutuhanCore: 5, dateReview: '27 Agustus 2026', dateApproved: '30 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 16, vendor: 'FIBERHOME', projectType: 'MFD', nodeId: 'DPB20100', fdtId: 'FPB20D02', noDrawing: 'FH_3_PC_00202_0', nodeName: 'GRAND WISATA CLUSTER CELEBRATION', hpExt: 394, hpNew: 28, totalHp: 422, kebutuhanCore: 5, dateReview: '27 Agustus 2026', dateApproved: '30 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 17, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA64100', fdtId: 'FPB07D01', noDrawing: 'ZTE_3_PC_01710_0', nodeName: 'TAMAN MODERN CAKUNG (1)', hpExt: 348, hpNew: 15, totalHp: 363, kebutuhanCore: 3, dateReview: '28 Agustus 2026', dateApproved: '31 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 18, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA64100', fdtId: 'FPB07D02', noDrawing: 'ZTE_3_PC_01711_0', nodeName: 'TAMAN MODERN CAKUNG (2)', hpExt: 326, hpNew: 10, totalHp: 336, kebutuhanCore: 3, dateReview: '28 Agustus 2026', dateApproved: '31 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 19, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA64100', fdtId: 'FPB07D03', noDrawing: 'ZTE_3_PC_01712_0', nodeName: 'TAMAN MODERN CAKUNG (3)', hpExt: 312, hpNew: 8, totalHp: 320, kebutuhanCore: 3, dateReview: '28 Agustus 2026', dateApproved: '31 Agustus 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 20, vendor: 'TPN', projectType: 'MFD', nodeId: 'DPT01200', fdtId: 'FPT01D01', noDrawing: 'TPN_3_PC_00101_0', nodeName: 'KOMPLEK TNI AL KODAMAR (1)', hpExt: 294, hpNew: 12, totalHp: 306, kebutuhanCore: 3, dateReview: '29 Agustus 2026', dateApproved: '1 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 21, vendor: 'TPN', projectType: 'MFD', nodeId: 'DPT01200', fdtId: 'FPT01D02', noDrawing: 'TPN_3_PC_00102_0', nodeName: 'KOMPLEK TNI AL KODAMAR (2)', hpExt: 318, hpNew: 18, totalHp: 336, kebutuhanCore: 3, dateReview: '29 Agustus 2026', dateApproved: '1 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 22, vendor: 'KESA', projectType: 'MFD', nodeId: 'DPK30100', fdtId: 'FPK30D01', noDrawing: 'KESA_3_PC_00110_0', nodeName: 'PERUM PONDOK UNGU PERMAI (1)', hpExt: 454, hpNew: 28, totalHp: 482, kebutuhanCore: 4, dateReview: '30 Agustus 2026', dateApproved: '2 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 23, vendor: 'KESA', projectType: 'MFD', nodeId: 'DPK30100', fdtId: 'FPK30D02', noDrawing: 'KESA_3_PC_00111_0', nodeName: 'PERUM PONDOK UNGU PERMAI (2)', hpExt: 438, hpNew: 24, totalHp: 462, kebutuhanCore: 4, dateReview: '30 Agustus 2026', dateApproved: '2 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 24, vendor: 'MKN', projectType: 'MFD', nodeId: 'DPM05100', fdtId: 'FPM05D01', noDrawing: 'MKN_3_PC_00081_0', nodeName: 'PERUM BINTARA JAYA PERMAI (1)', hpExt: 316, hpNew: 18, totalHp: 334, kebutuhanCore: 3, dateReview: '31 Agustus 2026', dateApproved: '3 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 25, vendor: 'MKN', projectType: 'MFD', nodeId: 'DPM05100', fdtId: 'FPM05D02', noDrawing: 'MKN_3_PC_00082_0', nodeName: 'PERUM BINTARA JAYA PERMAI (2)', hpExt: 302, hpNew: 16, totalHp: 318, kebutuhanCore: 3, dateReview: '31 Agustus 2026', dateApproved: '3 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 26, vendor: 'BMLM', projectType: 'MFD', nodeId: 'DPB40100', fdtId: 'FPB40D01', noDrawing: 'BMLM_3_PC_00051_0', nodeName: 'PERUM KEMANG PRATAMA (1)', hpExt: 368, hpNew: 24, totalHp: 392, kebutuhanCore: 4, dateReview: '1 September 2026', dateApproved: '4 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 27, vendor: 'BMLM', projectType: 'MFD', nodeId: 'DPB40100', fdtId: 'FPB40D02', noDrawing: 'BMLM_3_PC_00052_0', nodeName: 'PERUM KEMANG PRATAMA (2)', hpExt: 350, hpNew: 18, totalHp: 368, kebutuhanCore: 4, dateReview: '1 September 2026', dateApproved: '4 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 28, vendor: 'ZTE', projectType: 'CQT', nodeId: 'DCN10100', fdtId: 'FCT10D01', noDrawing: 'ZTE_3_PC_01720_0', nodeName: 'KELAPA GADING SQUARE CLUSTER A', hpExt: 210, hpNew: 30, totalHp: 240, kebutuhanCore: 3, dateReview: '2 September 2026', dateApproved: '5 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 29, vendor: 'ZTE', projectType: 'CQT', nodeId: 'DCN10100', fdtId: 'FCT10D02', noDrawing: 'ZTE_3_PC_01721_0', nodeName: 'KELAPA GADING SQUARE CLUSTER B', hpExt: 195, hpNew: 25, totalHp: 220, kebutuhanCore: 3, dateReview: '2 September 2026', dateApproved: '5 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 30, vendor: 'ZTE', projectType: 'MDU', nodeId: 'DSL01100', fdtId: 'FKM01D01', noDrawing: 'ZTE_3_PC_01725_0', nodeName: 'APARTEMEN GADING NIAS TOWER A', hpExt: 492, hpNew: 0, totalHp: 492, kebutuhanCore: 8, dateReview: '3 September 2026', dateApproved: '6 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 31, vendor: 'ZTE', projectType: 'MDU', nodeId: 'DSL01100', fdtId: 'FKM01D02', noDrawing: 'ZTE_3_PC_01726_0', nodeName: 'APARTEMEN GADING NIAS TOWER B', hpExt: 484, hpNew: 0, totalHp: 484, kebutuhanCore: 8, dateReview: '3 September 2026', dateApproved: '6 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 32, vendor: 'SMT', projectType: 'CQT', nodeId: 'DCN20200', fdtId: 'FCT20D01', noDrawing: 'SMT_3_PC_00490_0', nodeName: 'SUMMARECON BEKASI EMERALD', hpExt: 242, hpNew: 35, totalHp: 277, kebutuhanCore: 3, dateReview: '4 September 2026', dateApproved: '7 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 33, vendor: 'SMT', projectType: 'CQT', nodeId: 'DCN20200', fdtId: 'FCT20D02', noDrawing: 'SMT_3_PC_00491_0', nodeName: 'SUMMARECON BEKASI RUBY', hpExt: 228, hpNew: 28, totalHp: 256, kebutuhanCore: 3, dateReview: '4 September 2026', dateApproved: '7 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 34, vendor: 'RPS', projectType: 'MDU', nodeId: 'DSL02200', fdtId: 'FKM02D01', noDrawing: 'RPS_3_PC_00320_0', nodeName: 'APARTEMEN GREEN PRAMUKA TOWER F', hpExt: 462, hpNew: 0, totalHp: 462, kebutuhanCore: 8, dateReview: '5 September 2026', dateApproved: '8 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 35, vendor: 'FIBERHOME', projectType: 'AE', nodeId: 'DPA70100', fdtId: 'FPB70D01', noDrawing: 'FH_3_PC_00210_0', nodeName: 'JL RAYA NAROGONG KM 7 (1)', hpExt: 312, hpNew: 40, totalHp: 352, kebutuhanCore: 4, dateReview: '6 September 2026', dateApproved: '9 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 36, vendor: 'FIBERHOME', projectType: 'AE', nodeId: 'DPA70100', fdtId: 'FPB70D02', noDrawing: 'FH_3_PC_00211_0', nodeName: 'JL RAYA NAROGONG KM 7 (2)', hpExt: 295, hpNew: 32, totalHp: 327, kebutuhanCore: 4, dateReview: '6 September 2026', dateApproved: '9 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 37, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA65200', fdtId: 'FPB08D01', noDrawing: 'ZTE_3_PC_01730_0', nodeName: 'JAKA PERMAI BEKASI (1)', hpExt: 356, hpNew: 14, totalHp: 370, kebutuhanCore: 3, dateReview: '7 September 2026', dateApproved: '10 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 38, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA65200', fdtId: 'FPB08D02', noDrawing: 'ZTE_3_PC_01731_0', nodeName: 'JAKA PERMAI BEKASI (2)', hpExt: 342, hpNew: 12, totalHp: 354, kebutuhanCore: 3, dateReview: '7 September 2026', dateApproved: '10 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 39, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA65200', fdtId: 'FPB08D03', noDrawing: 'ZTE_3_PC_01732_0', nodeName: 'JAKA PERMAI BEKASI (3)', hpExt: 328, hpNew: 16, totalHp: 344, kebutuhanCore: 3, dateReview: '7 September 2026', dateApproved: '10 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 40, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA65200', fdtId: 'FPB08D04', noDrawing: 'ZTE_3_PC_01733_0', nodeName: 'JAKA PERMAI BEKASI (4)', hpExt: 314, hpNew: 10, totalHp: 324, kebutuhanCore: 3, dateReview: '7 September 2026', dateApproved: '10 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 41, vendor: 'NJS', projectType: 'MFD', nodeId: 'DPN01100', fdtId: 'FPN01D01', noDrawing: 'NJS_3_PC_00011_0', nodeName: 'PERUM TAMAN WISMA ASRI (1)', hpExt: 105, hpNew: 14, totalHp: 119, kebutuhanCore: 2, dateReview: '8 September 2026', dateApproved: '11 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 42, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA66000', fdtId: 'FPB09D01', noDrawing: 'ZTE_3_PC_01735_0', nodeName: 'GALAXY CITY BEKASI (1)', hpExt: 378, hpNew: 22, totalHp: 400, kebutuhanCore: 3, dateReview: '9 September 2026', dateApproved: '12 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 43, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA66000', fdtId: 'FPB09D02', noDrawing: 'ZTE_3_PC_01736_0', nodeName: 'GALAXY CITY BEKASI (2)', hpExt: 364, hpNew: 18, totalHp: 382, kebutuhanCore: 3, dateReview: '9 September 2026', dateApproved: '12 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 44, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA66000', fdtId: 'FPB09D03', noDrawing: 'ZTE_3_PC_01737_0', nodeName: 'GALAXY CITY BEKASI (3)', hpExt: 350, hpNew: 15, totalHp: 365, kebutuhanCore: 3, dateReview: '9 September 2026', dateApproved: '12 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 45, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK07200', fdtId: 'FPB07D01', noDrawing: 'SMT_3_PC_00501_0', nodeName: 'HARAPAN INDAH CLUSTER HELICONIA (1)', hpExt: 298, hpNew: 26, totalHp: 324, kebutuhanCore: 3, dateReview: '10 September 2026', dateApproved: '14 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 46, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK07200', fdtId: 'FPB07D02', noDrawing: 'SMT_3_PC_00502_0', nodeName: 'HARAPAN INDAH CLUSTER HELICONIA (2)', hpExt: 286, hpNew: 21, totalHp: 307, kebutuhanCore: 3, dateReview: '10 September 2026', dateApproved: '14 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 47, vendor: 'RPS', projectType: 'MFD', nodeId: 'DPK12500', fdtId: 'FPK12D01', noDrawing: 'RPS_3_PC_00325_0', nodeName: 'TAMAN KEBALEN INDAH (1)', hpExt: 268, hpNew: 19, totalHp: 287, kebutuhanCore: 3, dateReview: '11 September 2026', dateApproved: '15 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 48, vendor: 'RPS', projectType: 'MFD', nodeId: 'DPK12500', fdtId: 'FPK12D02', noDrawing: 'RPS_3_PC_00326_0', nodeName: 'TAMAN KEBALEN INDAH (2)', hpExt: 256, hpNew: 15, totalHp: 271, kebutuhanCore: 3, dateReview: '11 September 2026', dateApproved: '15 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 49, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA67100', fdtId: 'FPB10D01', noDrawing: 'ZTE_3_PC_01740_0', nodeName: 'PONDOK KELAPA PERMAI (1)', hpExt: 332, hpNew: 12, totalHp: 344, kebutuhanCore: 3, dateReview: '12 September 2026', dateApproved: '16 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 50, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA67100', fdtId: 'FPB10D02', noDrawing: 'ZTE_3_PC_01741_0', nodeName: 'PONDOK KELAPA PERMAI (2)', hpExt: 318, hpNew: 10, totalHp: 328, kebutuhanCore: 3, dateReview: '12 September 2026', dateApproved: '16 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 51, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA67100', fdtId: 'FPB10D03', noDrawing: 'ZTE_3_PC_01742_0', nodeName: 'PONDOK KELAPA PERMAI (3)', hpExt: 304, hpNew: 8, totalHp: 312, kebutuhanCore: 3, dateReview: '12 September 2026', dateApproved: '16 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 52, vendor: 'ZTE', projectType: 'UG', nodeId: 'DPU01100', fdtId: 'FPU01D01', noDrawing: 'ZTE_3_PC_01745_0', nodeName: 'MENTENG PARK RESIDENCE (1)', hpExt: 272, hpNew: 45, totalHp: 317, kebutuhanCore: 4, dateReview: '14 September 2026', dateApproved: '17 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 53, vendor: 'ZTE', projectType: 'UG', nodeId: 'DPU01100', fdtId: 'FPU01D02', noDrawing: 'ZTE_3_PC_01746_0', nodeName: 'MENTENG PARK RESIDENCE (2)', hpExt: 258, hpNew: 38, totalHp: 296, kebutuhanCore: 4, dateReview: '14 September 2026', dateApproved: '17 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 54, vendor: 'FIBERHOME', projectType: 'MFD', nodeId: 'DPB21200', fdtId: 'FPB21D01', noDrawing: 'FH_3_PC_00215_0', nodeName: 'LEGENDA WISATA CIBUBUR (1)', hpExt: 392, hpNew: 30, totalHp: 422, kebutuhanCore: 5, dateReview: '15 September 2026', dateApproved: '18 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 55, vendor: 'FIBERHOME', projectType: 'MFD', nodeId: 'DPB21200', fdtId: 'FPB21D02', noDrawing: 'FH_3_PC_00216_0', nodeName: 'LEGENDA WISATA CIBUBUR (2)', hpExt: 378, hpNew: 25, totalHp: 403, kebutuhanCore: 5, dateReview: '15 September 2026', dateApproved: '18 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 56, vendor: 'TPN', projectType: 'MFD', nodeId: 'DPT02300', fdtId: 'FPT02D01', noDrawing: 'TPN_3_PC_00105_0', nodeName: 'SUNTER JAYA PERMAI (1)', hpExt: 296, hpNew: 16, totalHp: 312, kebutuhanCore: 3, dateReview: '16 September 2026', dateApproved: '19 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 57, vendor: 'TPN', projectType: 'MFD', nodeId: 'DPT02300', fdtId: 'FPT02D02', noDrawing: 'TPN_3_PC_00106_0', nodeName: 'SUNTER JAYA PERMAI (2)', hpExt: 284, hpNew: 14, totalHp: 298, kebutuhanCore: 3, dateReview: '16 September 2026', dateApproved: '19 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 58, vendor: 'KESA', projectType: 'MFD', nodeId: 'DPK31200', fdtId: 'FPK31D01', noDrawing: 'KESA_3_PC_00115_0', nodeName: 'VILLA INDAH PERMAI BEKASI (1)', hpExt: 446, hpNew: 26, totalHp: 472, kebutuhanCore: 4, dateReview: '17 September 2026', dateApproved: '20 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 59, vendor: 'KESA', projectType: 'MFD', nodeId: 'DPK31200', fdtId: 'FPK31D02', noDrawing: 'KESA_3_PC_00116_0', nodeName: 'VILLA INDAH PERMAI BEKASI (2)', hpExt: 432, hpNew: 22, totalHp: 454, kebutuhanCore: 4, dateReview: '17 September 2026', dateApproved: '20 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 60, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA68000', fdtId: 'FPB11D01', noDrawing: 'ZTE_3_PC_01750_0', nodeName: 'DUREN SAWIT BARU (1)', hpExt: 342, hpNew: 12, totalHp: 354, kebutuhanCore: 3, dateReview: '18 September 2026', dateApproved: '21 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 61, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA68000', fdtId: 'FPB11D02', noDrawing: 'ZTE_3_PC_01751_0', nodeName: 'DUREN SAWIT BARU (2)', hpExt: 328, hpNew: 14, totalHp: 342, kebutuhanCore: 3, dateReview: '18 September 2026', dateApproved: '21 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 62, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA68000', fdtId: 'FPB11D03', noDrawing: 'ZTE_3_PC_01752_0', nodeName: 'DUREN SAWIT BARU (3)', hpExt: 316, hpNew: 11, totalHp: 327, kebutuhanCore: 3, dateReview: '18 September 2026', dateApproved: '21 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 63, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK08300', fdtId: 'FPB08D01', noDrawing: 'SMT_3_PC_00510_0', nodeName: 'HARAPAN INDAH CLUSTER ARALIA (1)', hpExt: 278, hpNew: 22, totalHp: 300, kebutuhanCore: 3, dateReview: '19 September 2026', dateApproved: '22 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 64, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK08300', fdtId: 'FPB08D02', noDrawing: 'SMT_3_PC_00511_0', nodeName: 'HARAPAN INDAH CLUSTER ARALIA (2)', hpExt: 266, hpNew: 18, totalHp: 284, kebutuhanCore: 3, dateReview: '19 September 2026', dateApproved: '22 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 65, vendor: 'RPS', projectType: 'MFD', nodeId: 'DPK13600', fdtId: 'FPK13D01', noDrawing: 'RPS_3_PC_00330_0', nodeName: 'PERUM GRAHA PRIMA TAMBUN (1)', hpExt: 274, hpNew: 20, totalHp: 294, kebutuhanCore: 3, dateReview: '20 September 2026', dateApproved: '23 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 66, vendor: 'RPS', projectType: 'MFD', nodeId: 'DPK13600', fdtId: 'FPK13D02', noDrawing: 'RPS_3_PC_00331_0', nodeName: 'PERUM GRAHA PRIMA TAMBUN (2)', hpExt: 262, hpNew: 16, totalHp: 278, kebutuhanCore: 3, dateReview: '20 September 2026', dateApproved: '23 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 67, vendor: 'MKN', projectType: 'MFD', nodeId: 'DPM06200', fdtId: 'FPM06D01', noDrawing: 'MKN_3_PC_00085_0', nodeName: 'PONDOK CIPTA BEKASI (1)', hpExt: 312, hpNew: 18, totalHp: 330, kebutuhanCore: 3, dateReview: '21 September 2026', dateApproved: '24 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 68, vendor: 'MKN', projectType: 'MFD', nodeId: 'DPM06200', fdtId: 'FPM06D02', noDrawing: 'MKN_3_PC_00086_0', nodeName: 'PONDOK CIPTA BEKASI (2)', hpExt: 298, hpNew: 15, totalHp: 313, kebutuhanCore: 3, dateReview: '21 September 2026', dateApproved: '24 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 69, vendor: 'BMLM', projectType: 'MFD', nodeId: 'DPB41200', fdtId: 'FPB41D01', noDrawing: 'BMLM_3_PC_00055_0', nodeName: 'TAMAN GALAXY INDAH (1)', hpExt: 344, hpNew: 22, totalHp: 366, kebutuhanCore: 3, dateReview: '22 September 2026', dateApproved: '25 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 70, vendor: 'BMLM', projectType: 'MFD', nodeId: 'DPB41200', fdtId: 'FPB41D02', noDrawing: 'BMLM_3_PC_00056_0', nodeName: 'TAMAN GALAXY INDAH (2)', hpExt: 326, hpNew: 20, totalHp: 346, kebutuhanCore: 3, dateReview: '22 September 2026', dateApproved: '25 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 71, vendor: 'ZTE', projectType: 'QODN', nodeId: 'DPQ01100', fdtId: 'FPQ01D01', noDrawing: 'ZTE_3_PC_01755_0', nodeName: 'PANTAI INDAH KAPUK GOLF ISLAND (1)', hpExt: 248, hpNew: 64, totalHp: 312, kebutuhanCore: 4, dateReview: '23 September 2026', dateApproved: '26 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 72, vendor: 'ZTE', projectType: 'QODN', nodeId: 'DPQ01100', fdtId: 'FPQ01D02', noDrawing: 'ZTE_3_PC_01756_0', nodeName: 'PANTAI INDAH KAPUK GOLF ISLAND (2)', hpExt: 236, hpNew: 58, totalHp: 294, kebutuhanCore: 4, dateReview: '23 September 2026', dateApproved: '26 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 73, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA69100', fdtId: 'FPB12D01', noDrawing: 'ZTE_3_PC_01760_0', nodeName: 'CIPINANG INDAH (1)', hpExt: 348, hpNew: 14, totalHp: 362, kebutuhanCore: 3, dateReview: '24 September 2026', dateApproved: '27 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 74, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA69100', fdtId: 'FPB12D02', noDrawing: 'ZTE_3_PC_01761_0', nodeName: 'CIPINANG INDAH (2)', hpExt: 334, hpNew: 12, totalHp: 346, kebutuhanCore: 3, dateReview: '24 September 2026', dateApproved: '27 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 75, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA69100', fdtId: 'FPB12D03', noDrawing: 'ZTE_3_PC_01762_0', nodeName: 'CIPINANG INDAH (3)', hpExt: 320, hpNew: 10, totalHp: 330, kebutuhanCore: 3, dateReview: '24 September 2026', dateApproved: '27 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 76, vendor: 'FIBERHOME', projectType: 'MFD', nodeId: 'DPB22300', fdtId: 'FPB22D01', noDrawing: 'FH_3_PC_00220_0', nodeName: 'KOTA WISATA CLUSTER WESTMINSTER (1)', hpExt: 396, hpNew: 28, totalHp: 424, kebutuhanCore: 5, dateReview: '25 September 2026', dateApproved: '28 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 77, vendor: 'FIBERHOME', projectType: 'MFD', nodeId: 'DPB22300', fdtId: 'FPB22D02', noDrawing: 'FH_3_PC_00221_0', nodeName: 'KOTA WISATA CLUSTER WESTMINSTER (2)', hpExt: 382, hpNew: 24, totalHp: 406, kebutuhanCore: 5, dateReview: '25 September 2026', dateApproved: '28 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 78, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK09400', fdtId: 'FPB09D01', noDrawing: 'SMT_3_PC_00520_0', nodeName: 'HARAPAN INDAH CLUSTER TERA DAMAI (1)', hpExt: 274, hpNew: 32, totalHp: 306, kebutuhanCore: 3, dateReview: '26 September 2026', dateApproved: '29 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 79, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK09400', fdtId: 'FPB09D02', noDrawing: 'SMT_3_PC_00521_0', nodeName: 'HARAPAN INDAH CLUSTER TERA DAMAI (2)', hpExt: 262, hpNew: 28, totalHp: 290, kebutuhanCore: 3, dateReview: '26 September 2026', dateApproved: '29 September 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 80, vendor: 'RPS', projectType: 'MFD', nodeId: 'DPK14700', fdtId: 'FPK14D01', noDrawing: 'RPS_3_PC_00335_0', nodeName: 'METLAND TAMBUN CLUSTER PLATINUM (1)', hpExt: 278, hpNew: 24, totalHp: 302, kebutuhanCore: 3, dateReview: '28 September 2026', dateApproved: '1 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 81, vendor: 'RPS', projectType: 'MFD', nodeId: 'DPK14700', fdtId: 'FPK14D02', noDrawing: 'RPS_3_PC_00336_0', nodeName: 'METLAND TAMBUN CLUSTER PLATINUM (2)', hpExt: 266, hpNew: 20, totalHp: 286, kebutuhanCore: 3, dateReview: '28 September 2026', dateApproved: '1 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 82, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA70200', fdtId: 'FPB13D01', noDrawing: 'ZTE_3_PC_01765_0', nodeName: 'RAWAMANGUN MUKA (1)', hpExt: 344, hpNew: 15, totalHp: 359, kebutuhanCore: 3, dateReview: '29 September 2026', dateApproved: '2 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 83, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA70200', fdtId: 'FPB13D02', noDrawing: 'ZTE_3_PC_01766_0', nodeName: 'RAWAMANGUN MUKA (2)', hpExt: 332, hpNew: 12, totalHp: 344, kebutuhanCore: 3, dateReview: '29 September 2026', dateApproved: '2 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 84, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA70200', fdtId: 'FPB13D03', noDrawing: 'ZTE_3_PC_01767_0', nodeName: 'RAWAMANGUN MUKA (3)', hpExt: 318, hpNew: 10, totalHp: 328, kebutuhanCore: 3, dateReview: '29 September 2026', dateApproved: '2 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 85, vendor: 'TPN', projectType: 'MFD', nodeId: 'DPT03400', fdtId: 'FPT03D01', noDrawing: 'TPN_3_PC_00110_0', nodeName: 'KELAPA GADING PERMAI (1)', hpExt: 298, hpNew: 18, totalHp: 316, kebutuhanCore: 3, dateReview: '30 September 2026', dateApproved: '3 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 86, vendor: 'TPN', projectType: 'MFD', nodeId: 'DPT03400', fdtId: 'FPT03D02', noDrawing: 'TPN_3_PC_00111_0', nodeName: 'KELAPA GADING PERMAI (2)', hpExt: 286, hpNew: 14, totalHp: 300, kebutuhanCore: 3, dateReview: '30 September 2026', dateApproved: '3 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 87, vendor: 'KESA', projectType: 'MFD', nodeId: 'DPK32300', fdtId: 'FPK32D01', noDrawing: 'KESA_3_PC_00120_0', nodeName: 'PERUM TAMAN HARAPAN BARU TIMUR (1)', hpExt: 468, hpNew: 28, totalHp: 496, kebutuhanCore: 4, dateReview: '1 Oktober 2026', dateApproved: '4 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 88, vendor: 'KESA', projectType: 'MFD', nodeId: 'DPK32300', fdtId: 'FPK32D02', noDrawing: 'KESA_3_PC_00121_0', nodeName: 'PERUM TAMAN HARAPAN BARU TIMUR (2)', hpExt: 454, hpNew: 24, totalHp: 478, kebutuhanCore: 4, dateReview: '1 Oktober 2026', dateApproved: '4 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 89, vendor: 'ZTE', projectType: 'REGULER', nodeId: 'DPR01100', fdtId: 'FPR01D01', noDrawing: 'ZTE_3_PC_01770_0', nodeName: 'KEBON JERUK BARU (1)', hpExt: 298, hpNew: 20, totalHp: 318, kebutuhanCore: 3, dateReview: '2 Oktober 2026', dateApproved: '5 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 90, vendor: 'ZTE', projectType: 'REGULER', nodeId: 'DPR01100', fdtId: 'FPR01D02', noDrawing: 'ZTE_3_PC_01771_0', nodeName: 'KEBON JERUK BARU (2)', hpExt: 284, hpNew: 16, totalHp: 300, kebutuhanCore: 3, dateReview: '2 Oktober 2026', dateApproved: '5 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 91, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA71300', fdtId: 'FPB14D01', noDrawing: 'ZTE_3_PC_01775_0', nodeName: 'JATINEGARA BARU (1)', hpExt: 342, hpNew: 14, totalHp: 356, kebutuhanCore: 3, dateReview: '5 Oktober 2026', dateApproved: '8 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 92, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA71300', fdtId: 'FPB14D02', noDrawing: 'ZTE_3_PC_01776_0', nodeName: 'JATINEGARA BARU (2)', hpExt: 328, hpNew: 12, totalHp: 340, kebutuhanCore: 3, dateReview: '5 Oktober 2026', dateApproved: '8 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 93, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK10500', fdtId: 'FPB10D01', noDrawing: 'SMT_3_PC_00530_0', nodeName: 'PERUM BUMI ANGGREK (1)', hpExt: 284, hpNew: 24, totalHp: 308, kebutuhanCore: 3, dateReview: '6 Oktober 2026', dateApproved: '9 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 94, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK10500', fdtId: 'FPB10D02', noDrawing: 'SMT_3_PC_00531_0', nodeName: 'PERUM BUMI ANGGREK (2)', hpExt: 270, hpNew: 20, totalHp: 290, kebutuhanCore: 3, dateReview: '6 Oktober 2026', dateApproved: '9 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 95, vendor: 'RPS', projectType: 'MFD', nodeId: 'DPK15800', fdtId: 'FPK15D01', noDrawing: 'RPS_3_PC_00340_0', nodeName: 'VILLA BEKASI INDAH 2 (1)', hpExt: 272, hpNew: 18, totalHp: 290, kebutuhanCore: 3, dateReview: '7 Oktober 2026', dateApproved: '10 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 96, vendor: 'RPS', projectType: 'MFD', nodeId: 'DPK15800', fdtId: 'FPK15D02', noDrawing: 'RPS_3_PC_00341_0', nodeName: 'VILLA BEKASI INDAH 2 (2)', hpExt: 260, hpNew: 14, totalHp: 274, kebutuhanCore: 3, dateReview: '7 Oktober 2026', dateApproved: '10 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 97, vendor: 'FIBERHOME', projectType: 'MFD', nodeId: 'DPB23400', fdtId: 'FPB23D01', noDrawing: 'FH_3_PC_00225_0', nodeName: 'CITRA GRAN CIBUBUR (1)', hpExt: 404, hpNew: 32, totalHp: 436, kebutuhanCore: 5, dateReview: '8 Oktober 2026', dateApproved: '11 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 98, vendor: 'FIBERHOME', projectType: 'MFD', nodeId: 'DPB23400', fdtId: 'FPB23D02', noDrawing: 'FH_3_PC_00226_0', nodeName: 'CITRA GRAN CIBUBUR (2)', hpExt: 390, hpNew: 28, totalHp: 418, kebutuhanCore: 5, dateReview: '8 Oktober 2026', dateApproved: '11 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 99, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA72400', fdtId: 'FPB15D01', noDrawing: 'ZTE_3_PC_01780_0', nodeName: 'PONDOK BAMBU ASRI (1)', hpExt: 338, hpNew: 16, totalHp: 354, kebutuhanCore: 3, dateReview: '9 Oktober 2026', dateApproved: '12 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 100, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA72400', fdtId: 'FPB15D02', noDrawing: 'ZTE_3_PC_01781_0', nodeName: 'PONDOK BAMBU ASRI (2)', hpExt: 324, hpNew: 14, totalHp: 338, kebutuhanCore: 3, dateReview: '9 Oktober 2026', dateApproved: '12 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 101, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA72400', fdtId: 'FPB15D03', noDrawing: 'ZTE_3_PC_01782_0', nodeName: 'PONDOK BAMBU ASRI (3)', hpExt: 310, hpNew: 12, totalHp: 322, kebutuhanCore: 3, dateReview: '9 Oktober 2026', dateApproved: '12 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 102, vendor: 'MKN', projectType: 'MFD', nodeId: 'DPM07300', fdtId: 'FPM07D01', noDrawing: 'MKN_3_PC_00090_0', nodeName: 'JAKASETIA BEKASI SELATAN (1)', hpExt: 324, hpNew: 18, totalHp: 342, kebutuhanCore: 3, dateReview: '12 Oktober 2026', dateApproved: '15 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 103, vendor: 'MKN', projectType: 'MFD', nodeId: 'DPM07300', fdtId: 'FPM07D02', noDrawing: 'MKN_3_PC_00091_0', nodeName: 'JAKASETIA BEKASI SELATAN (2)', hpExt: 314, hpNew: 16, totalHp: 330, kebutuhanCore: 3, dateReview: '12 Oktober 2026', dateApproved: '15 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 104, vendor: 'TPN', projectType: 'MFD', nodeId: 'DPT04500', fdtId: 'FPT04D01', noDrawing: 'TPN_3_PC_00115_0', nodeName: 'PEGANGSAAN DUA INDAH (1)', hpExt: 292, hpNew: 16, totalHp: 308, kebutuhanCore: 3, dateReview: '13 Oktober 2026', dateApproved: '16 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 105, vendor: 'TPN', projectType: 'MFD', nodeId: 'DPT04500', fdtId: 'FPT04D02', noDrawing: 'TPN_3_PC_00116_0', nodeName: 'PEGANGSAAN DUA INDAH (2)', hpExt: 278, hpNew: 14, totalHp: 292, kebutuhanCore: 3, dateReview: '13 Oktober 2026', dateApproved: '16 Oktober 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 106, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DCB38100', fdtId: 'FCKD02D01', noDrawing: 'ZTE_3_PC_01786_0', nodeName: 'GRIYA ALAM SENTOSA (8) (RW 08)', hpExt: 368, hpNew: 28, totalHp: 396, kebutuhanCore: 3, dateReview: '6 November 2026', dateApproved: '6 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 107, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DCB38100', fdtId: 'FCKD02D02', noDrawing: 'ZTE_3_PC_01787_0', nodeName: 'GRIYA ALAM SENTOSA (9) (RW 08)', hpExt: 357, hpNew: 35, totalHp: 392, kebutuhanCore: 3, dateReview: '6 November 2026', dateApproved: '6 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 108, vendor: 'SMT', projectType: 'CQT', nodeId: 'DCN71700', fdtId: 'FCTT23D01', noDrawing: 'SMT_3_PC_00557_0', nodeName: 'PERUM NURI BINTARO & BINTARO BARU RESIDENCE TANGERANG (2.1)', hpExt: 171, hpNew: 0, totalHp: 171, kebutuhanCore: 4, dateReview: '9 November 2026', dateApproved: '11 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 109, vendor: 'SMT', projectType: 'CQT', nodeId: 'DCN71700', fdtId: 'FCTT23D02', noDrawing: 'SMT_3_PC_00559_0', nodeName: 'PERUM NURI BINTARO & BINTARO BARU RESIDENCE TANGERANG (2.2)', hpExt: 155, hpNew: 0, totalHp: 155, kebutuhanCore: 3, dateReview: '9 November 2026', dateApproved: '11 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 110, vendor: 'RPS', projectType: 'MDU', nodeId: 'DSL03600', fdtId: 'FKMY02D01', noDrawing: 'RPS_3_PC_00380_0', nodeName: 'PURI KEMAYORAN APT (MDU)', hpExt: 498, hpNew: 0, totalHp: 498, kebutuhanCore: 10, dateReview: '9 November 2026', dateApproved: '11 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 111, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPK32600', fdtId: 'FPNV09D03', noDrawing: 'ZTE_3_PC_01667_0', nodeName: 'PERMATA SEPATAN (3)', hpExt: 677, hpNew: 10, totalHp: 687, kebutuhanCore: 5, dateReview: '10 November 2026', dateApproved: '10 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 112, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPK32600', fdtId: 'FPNV09D04', noDrawing: 'ZTE_3_PC_01668_0', nodeName: 'PERMATA SEPATAN (4)', hpExt: 486, hpNew: 14, totalHp: 500, kebutuhanCore: 4, dateReview: '10 November 2026', dateApproved: '10 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 113, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPK32600', fdtId: 'FPNV09D05', noDrawing: 'ZTE_3_PC_01669_0', nodeName: 'PERMATA SEPATAN (5)', hpExt: 462, hpNew: 12, totalHp: 474, kebutuhanCore: 4, dateReview: '10 November 2026', dateApproved: '10 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 114, vendor: 'FIBERHOME', projectType: 'MFD', nodeId: 'DPB24500', fdtId: 'FPB24D01', noDrawing: 'FH_3_PC_00230_0', nodeName: 'METLAND CILEUNGSI SEKTOR 5 (1)', hpExt: 408, hpNew: 36, totalHp: 444, kebutuhanCore: 5, dateReview: '12 November 2026', dateApproved: '14 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 115, vendor: 'FIBERHOME', projectType: 'MFD', nodeId: 'DPB24500', fdtId: 'FPB24D02', noDrawing: 'FH_3_PC_00231_0', nodeName: 'METLAND CILEUNGSI SEKTOR 5 (2)', hpExt: 392, hpNew: 30, totalHp: 422, kebutuhanCore: 5, dateReview: '12 November 2026', dateApproved: '14 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 116, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK11600', fdtId: 'FPB11D01', noDrawing: 'SMT_3_PC_00560_0', nodeName: 'PERUM TAMAN KEBALEN BARU (1)', hpExt: 278, hpNew: 22, totalHp: 300, kebutuhanCore: 3, dateReview: '13 November 2026', dateApproved: '16 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 117, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK11600', fdtId: 'FPB11D02', noDrawing: 'SMT_3_PC_00561_0', nodeName: 'PERUM TAMAN KEBALEN BARU (2)', hpExt: 266, hpNew: 18, totalHp: 284, kebutuhanCore: 3, dateReview: '13 November 2026', dateApproved: '16 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 118, vendor: 'RPS', projectType: 'MFD', nodeId: 'DPK16900', fdtId: 'FPK16D01', noDrawing: 'RPS_3_PC_00385_0', nodeName: 'PERUM PURI HARAPAN SETIAMEKAR (1)', hpExt: 268, hpNew: 16, totalHp: 284, kebutuhanCore: 3, dateReview: '14 November 2026', dateApproved: '17 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 119, vendor: 'RPS', projectType: 'MFD', nodeId: 'DPK16900', fdtId: 'FPK16D02', noDrawing: 'RPS_3_PC_00386_0', nodeName: 'PERUM PURI HARAPAN SETIAMEKAR (2)', hpExt: 256, hpNew: 14, totalHp: 270, kebutuhanCore: 3, dateReview: '14 November 2026', dateApproved: '17 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 120, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA73500', fdtId: 'FPB16D01', noDrawing: 'ZTE_3_PC_01790_0', nodeName: 'KLENDER PERMAI (1)', hpExt: 342, hpNew: 18, totalHp: 360, kebutuhanCore: 3, dateReview: '16 November 2026', dateApproved: '18 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 121, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA73500', fdtId: 'FPB16D02', noDrawing: 'ZTE_3_PC_01791_0', nodeName: 'KLENDER PERMAI (2)', hpExt: 328, hpNew: 15, totalHp: 343, kebutuhanCore: 3, dateReview: '16 November 2026', dateApproved: '18 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 122, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA73500', fdtId: 'FPB16D03', noDrawing: 'ZTE_3_PC_01792_0', nodeName: 'KLENDER PERMAI (3)', hpExt: 314, hpNew: 12, totalHp: 326, kebutuhanCore: 3, dateReview: '16 November 2026', dateApproved: '18 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 123, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA74600', fdtId: 'FPB17D01', noDrawing: 'ZTE_3_PC_01795_0', nodeName: 'BUARAN INDAH (1)', hpExt: 356, hpNew: 16, totalHp: 372, kebutuhanCore: 3, dateReview: '18 November 2026', dateApproved: '20 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 124, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA74600', fdtId: 'FPB17D02', noDrawing: 'ZTE_3_PC_01796_0', nodeName: 'BUARAN INDAH (2)', hpExt: 342, hpNew: 14, totalHp: 356, kebutuhanCore: 3, dateReview: '18 November 2026', dateApproved: '20 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 125, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA74600', fdtId: 'FPB17D03', noDrawing: 'ZTE_3_PC_01797_0', nodeName: 'BUARAN INDAH (3)', hpExt: 328, hpNew: 12, totalHp: 340, kebutuhanCore: 3, dateReview: '18 November 2026', dateApproved: '20 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 126, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK12700', fdtId: 'FPB12D01', noDrawing: 'SMT_3_PC_00565_0', nodeName: 'PERUM VILLA MUTIARA GADING 2 (1)', hpExt: 274, hpNew: 24, totalHp: 298, kebutuhanCore: 3, dateReview: '19 November 2026', dateApproved: '22 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 127, vendor: 'SMT', projectType: 'MFD', nodeId: 'DPK12700', fdtId: 'FPB12D02', noDrawing: 'SMT_3_PC_00566_0', nodeName: 'PERUM VILLA MUTIARA GADING 2 (2)', hpExt: 262, hpNew: 20, totalHp: 282, kebutuhanCore: 3, dateReview: '19 November 2026', dateApproved: '22 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 128, vendor: 'RPS', projectType: 'MFD', nodeId: 'DPK17000', fdtId: 'FPK17D01', noDrawing: 'RPS_3_PC_00390_0', nodeName: 'PERUM GRAND MUTIARA GADING (1)', hpExt: 264, hpNew: 22, totalHp: 286, kebutuhanCore: 3, dateReview: '20 November 2026', dateApproved: '23 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 129, vendor: 'RPS', projectType: 'MFD', nodeId: 'DPK17000', fdtId: 'FPK17D02', noDrawing: 'RPS_3_PC_00391_0', nodeName: 'PERUM GRAND MUTIARA GADING (2)', hpExt: 252, hpNew: 18, totalHp: 270, kebutuhanCore: 3, dateReview: '20 November 2026', dateApproved: '23 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 130, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA75700', fdtId: 'FPB18D01', noDrawing: 'ZTE_3_PC_01810_0', nodeName: 'PULOGADUNG RESIDENCE (1)', hpExt: 358, hpNew: 18, totalHp: 376, kebutuhanCore: 3, dateReview: '23 November 2026', dateApproved: '25 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 131, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA75700', fdtId: 'FPB18D02', noDrawing: 'ZTE_3_PC_01811_0', nodeName: 'PULOGADUNG RESIDENCE (2)', hpExt: 344, hpNew: 15, totalHp: 359, kebutuhanCore: 3, dateReview: '23 November 2026', dateApproved: '25 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 132, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA75700', fdtId: 'FPB18D03', noDrawing: 'ZTE_3_PC_01812_0', nodeName: 'PULOGADUNG RESIDENCE (3)', hpExt: 330, hpNew: 12, totalHp: 342, kebutuhanCore: 3, dateReview: '23 November 2026', dateApproved: '25 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 133, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA76800', fdtId: 'FPB19D01', noDrawing: 'ZTE_3_PC_01815_0', nodeName: 'KAYU PUTIH INDAH (1)', hpExt: 348, hpNew: 14, totalHp: 362, kebutuhanCore: 3, dateReview: '24 November 2026', dateApproved: '26 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 134, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA76800', fdtId: 'FPB19D02', noDrawing: 'ZTE_3_PC_01816_0', nodeName: 'KAYU PUTIH INDAH (2)', hpExt: 334, hpNew: 12, totalHp: 346, kebutuhanCore: 3, dateReview: '24 November 2026', dateApproved: '26 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 135, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA76800', fdtId: 'FPB19D03', noDrawing: 'ZTE_3_PC_01817_0', nodeName: 'KAYU PUTIH INDAH (3)', hpExt: 320, hpNew: 10, totalHp: 330, kebutuhanCore: 3, dateReview: '24 November 2026', dateApproved: '26 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 136, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA77900', fdtId: 'FPB20D01', noDrawing: 'ZTE_3_PC_01820_0', nodeName: 'CEMPAKA PUTIH BARU (1)', hpExt: 362, hpNew: 16, totalHp: 378, kebutuhanCore: 3, dateReview: '25 November 2026', dateApproved: '27 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 137, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA77900', fdtId: 'FPB20D02', noDrawing: 'ZTE_3_PC_01821_0', nodeName: 'CEMPAKA PUTIH BARU (2)', hpExt: 348, hpNew: 14, totalHp: 362, kebutuhanCore: 3, dateReview: '25 November 2026', dateApproved: '27 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 138, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA77900', fdtId: 'FPB20D03', noDrawing: 'ZTE_3_PC_01822_0', nodeName: 'CEMPAKA PUTIH BARU (3)', hpExt: 334, hpNew: 12, totalHp: 346, kebutuhanCore: 3, dateReview: '25 November 2026', dateApproved: '27 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 139, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA78000', fdtId: 'FPB21D01', noDrawing: 'ZTE_3_PC_01825_0', nodeName: 'SUNTER AGUNG PODOMORO (1)', hpExt: 368, hpNew: 20, totalHp: 388, kebutuhanCore: 3, dateReview: '27 November 2026', dateApproved: '30 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 140, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA78000', fdtId: 'FPB21D02', noDrawing: 'ZTE_3_PC_01826_0', nodeName: 'SUNTER AGUNG PODOMORO (2)', hpExt: 354, hpNew: 18, totalHp: 372, kebutuhanCore: 3, dateReview: '27 November 2026', dateApproved: '30 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 141, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA78000', fdtId: 'FPB21D03', noDrawing: 'ZTE_3_PC_01827_0', nodeName: 'SUNTER AGUNG PODOMORO (3)', hpExt: 340, hpNew: 15, totalHp: 355, kebutuhanCore: 3, dateReview: '27 November 2026', dateApproved: '30 November 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 142, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA79100', fdtId: 'FPB22D01', noDrawing: 'ZTE_3_PC_01830_0', nodeName: 'KELAPA GADING HYBRIDA (1)', hpExt: 376, hpNew: 22, totalHp: 398, kebutuhanCore: 3, dateReview: '1 Desember 2026', dateApproved: '2 Desember 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 143, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA79100', fdtId: 'FPB22D02', noDrawing: 'ZTE_3_PC_01831_0', nodeName: 'KELAPA GADING HYBRIDA (2)', hpExt: 362, hpNew: 18, totalHp: 380, kebutuhanCore: 3, dateReview: '1 Desember 2026', dateApproved: '2 Desember 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 144, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA79100', fdtId: 'FPB22D03', noDrawing: 'ZTE_3_PC_01832_0', nodeName: 'KELAPA GADING HYBRIDA (3)', hpExt: 348, hpNew: 16, totalHp: 364, kebutuhanCore: 3, dateReview: '1 Desember 2026', dateApproved: '2 Desember 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 145, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA80200', fdtId: 'FPB23D01', noDrawing: 'ZTE_3_PC_01835_0', nodeName: 'PEGANGSAAN KELAPA GADING (1)', hpExt: 344, hpNew: 14, totalHp: 358, kebutuhanCore: 3, dateReview: '3 Desember 2026', dateApproved: '3 Desember 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 146, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA80200', fdtId: 'FPB23D02', noDrawing: 'ZTE_3_PC_01836_0', nodeName: 'PEGANGSAAN KELAPA GADING (2)', hpExt: 330, hpNew: 12, totalHp: 342, kebutuhanCore: 3, dateReview: '3 Desember 2026', dateApproved: '3 Desember 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: '' },
+      { no: 147, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA81300', fdtId: 'FPB24D01', noDrawing: 'ZTE_3_PC_01840_0', nodeName: 'CAKUNG BARAT PERMAI (1)', hpExt: 358, hpNew: 18, totalHp: 376, kebutuhanCore: 3, dateReview: '4 Desember 2026', dateApproved: '4 Desember 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: 'https://drive.google.com/1e1odxgw' },
+      { no: 148, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA81300', fdtId: 'FPB24D02', noDrawing: 'ZTE_3_PC_01841_0', nodeName: 'CAKUNG BARAT PERMAI (2)', hpExt: 342, hpNew: 16, totalHp: 358, kebutuhanCore: 3, dateReview: '8 Desember 2026', dateApproved: '8 Desember 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: 'https://drive.google.com/1k_7MtsU' },
+      { no: 149, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DPA81300', fdtId: 'FPB24D03', noDrawing: 'ZTE_3_PC_01842_0', nodeName: 'CAKUNG BARAT PERMAI (3)', hpExt: 328, hpNew: 14, totalHp: 342, kebutuhanCore: 3, dateReview: '8 Desember 2026', dateApproved: '8 Desember 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: 'https://rizkiprimasakti.sg4.quickconnect.to/bboReAf4' },
+      { no: 150, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DLC02500', fdtId: 'FLC1100', noDrawing: 'ZTE_3_PC_01845_0', nodeName: 'CILINCING BARU INDAH (1)', hpExt: 364, hpNew: 20, totalHp: 384, kebutuhanCore: 3, dateReview: '9 Desember 2026', dateApproved: '9 Desember 2026', remaks: '', generalStatus: '0.3 Done Approved', linkGdrive: 'https://drive.google.com/1uTT2_-f' },
+      { no: 151, vendor: 'ZTE', projectType: 'MFD', nodeId: 'DLC02500', fdtId: 'FLC1101', noDrawing: 'ZTE_3_PC_01846_0', nodeName: 'CILINCING BARU INDAH (2)', hpExt: 350, hpNew: 18, totalHp: 368, kebutuhanCore: 3, dateReview: '9 Desember 2026', dateApproved: '9 Desember 2026', remaks: 'Reject duplicate area', generalStatus: '0.5 Reject', linkGdrive: 'https://rizkiprimasakti.sg4.quickconnect.to/bboReAf4' }
+    ];
+
+    function normalizeRecordNumbers(list) {
+      return (Array.isArray(list) ? list : []).map(item => {
+        const hpExt = Number(item.hpExt) || 0;
+        const hpNew = Number(item.hpNew) || 0;
+        const rawTotal = Number(item.totalHp);
+        const totalHp = (!isNaN(rawTotal) && rawTotal > 0) ? rawTotal : (hpExt + hpNew);
+        return {
+          ...item,
+          no: Number(item.no) || 0,
+          hpExt,
+          hpNew,
+          totalHp,
+          kebutuhanCore: (item.kebutuhanCore === '' || item.kebutuhanCore === null || item.kebutuhanCore === undefined)
+            ? ''
+            : (Number(item.kebutuhanCore) || 0)
+        };
+      });
+    }
+
+    function loadInitialRecords() {
+      try {
+        const raw = localStorage.getItem(BROWSER_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length >= DEFAULT_DRM_RECORDS.length) {
+            return normalizeRecordNumbers(parsed);
+          }
+        }
+      } catch (_) {}
+      const fresh = normalizeRecordNumbers(DEFAULT_DRM_RECORDS);
+      try {
+        localStorage.setItem(BROWSER_STORAGE_KEY, JSON.stringify(fresh));
+      } catch (_) {}
+      return fresh;
+    }
+
+    const drmRecords = loadInitialRecords();
+    window.drmRecords = drmRecords;
+
+    function updateAutosaveIndicator(labelText) {
+      const badge = document.getElementById('autosaveStatusBadge');
+      if (badge) {
+        badge.textContent = `● ${labelText}`;
+      }
+    }
+    window.updateAutosaveIndicator = updateAutosaveIndicator;
+
+    function saveRecordsToBrowserStorage() {
+      try {
+        localStorage.setItem(BROWSER_STORAGE_KEY, JSON.stringify(drmRecords));
+        updateAutosaveIndicator('Tersimpan otomatis');
+      } catch (err) {
+        console.warn('Penyimpanan browser terbatas:', err);
+      }
+    }
+    window.saveRecordsToBrowserStorage = saveRecordsToBrowserStorage;
+
+    // =========================================================================
+    // 3. HELPER & FORMATTING FUNCTIONS
+    // =========================================================================
+    function formatNumberID(num) {
+      return (Number(num) || 0).toLocaleString('id-ID');
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function getNextAutomaticNo() {
+      if (!Array.isArray(drmRecords) || drmRecords.length === 0) return 1;
+      const maxNo = drmRecords.reduce((acc, item) => {
+        const n = Number(item.no) || 0;
+        return n > acc ? n : acc;
+      }, 0);
+      return maxNo + 1;
+    }
+
+    function showToast(msg) {
+      const banner = document.getElementById('toastBanner');
+      const textEl = document.getElementById('toastMessage');
+      if (!banner || !textEl) return;
+      textEl.textContent = msg;
+      banner.classList.remove('hidden');
+      banner.classList.add('flex');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        banner.classList.add('hidden');
+        banner.classList.remove('flex');
+      }, 3200);
+    }
+
+    function formatGdriveBadge(url) {
+      const cleanUrl = String(url || '').trim();
+      if (!cleanUrl) return '<span class="text-slate-400">-</span>';
+      let shortLabel = cleanUrl.replace(/^https?:\/\//i, '');
+      if (shortLabel.length > 34) {
+        shortLabel = shortLabel.slice(0, 34) + '…';
+      }
+      const safeHref = escapeHtml(cleanUrl);
+      const safeLabel = escapeHtml(shortLabel);
+      return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer" class="link-gdrive-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 transition">
+        <i data-lucide="external-link" class="w-3 h-3 shrink-0"></i>
+        <span>ramadhanfsh &bull; ${safeLabel}</span>
+      </a>`;
+    }
+
+    function formatStatusBadge(status) {
+      const s = String(status || '').trim();
+      const lower = s.toLowerCase();
+      if (lower.includes('approved')) {
+        return `<span class="badge-status-approved inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>${escapeHtml(s)}
+        </span>`;
+      }
+      if (lower.includes('revise')) {
+        return `<span class="badge-status-revise inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-orange-500/15 text-orange-300 border border-orange-500/35">
+          <span class="w-1.5 h-1.5 rounded-full bg-orange-400"></span>${escapeHtml(s)}
+        </span>`;
+      }
+      if (lower.includes('reject')) {
+        return `<span class="badge-status-reject inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/35">
+          <span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>${escapeHtml(s)}
+        </span>`;
+      }
+      return `<span class="badge-status-review inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/35">
+        <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>${escapeHtml(s || '0.1 On Process Review')}
+      </span>`;
+    }
+
+    // =========================================================================
+    // 4. FILTERS, KPI CARDS & CHARTS
+    // =========================================================================
+    let vendorProjectTypeChartInstance = null;
+    let vendorChartInstance = null;
+    let statusChartInstance = null;
+
+    function populateFilters() {
+      const vendorSelect = document.getElementById('filterVendor');
+      const projectSelect = document.getElementById('filterProjectType');
+      const statusSelect = document.getElementById('filterStatus');
+
+      const prevVendor = vendorSelect ? vendorSelect.value : '';
+      const prevProject = projectSelect ? projectSelect.value : '';
+      const prevStatus = statusSelect ? statusSelect.value : '';
+
+      const vendors = Array.from(new Set(drmRecords.map(r => String(r.vendor || '').trim()).filter(Boolean))).sort();
+      const projectTypes = Array.from(new Set(drmRecords.map(r => String(r.projectType || '').trim()).filter(Boolean))).sort();
+
+      if (vendorSelect) {
+        vendorSelect.innerHTML = '<option value="">Semua Vendor</option>' +
+          vendors.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+        vendorSelect.value = vendors.includes(prevVendor) ? prevVendor : '';
+      }
+
+      if (projectSelect) {
+        projectSelect.innerHTML = '<option value="">Semua Project Type</option>' +
+          projectTypes.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+        projectSelect.value = projectTypes.includes(prevProject) ? prevProject : '';
+      }
+
+      if (statusSelect && prevStatus) {
+        statusSelect.value = prevStatus;
+      }
+    }
+    window.populateFilters = populateFilters;
+
+    function getFilteredRecords() {
+      const q = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
+      const fVendor = document.getElementById('filterVendor')?.value || '';
+      const fProject = document.getElementById('filterProjectType')?.value || '';
+      const fStatus = document.getElementById('filterStatus')?.value || '';
+      const fDateField = document.getElementById('filterDateField')?.value || 'any';
+      const fDateQuery = (document.getElementById('filterDateInput')?.value || '').trim().toLowerCase();
+
+      return drmRecords.filter(r => {
+        if (fVendor && String(r.vendor) !== fVendor) return false;
+        if (fProject && String(r.projectType) !== fProject) return false;
+        if (fStatus && String(r.generalStatus) !== fStatus) return false;
+
+        if (fDateQuery) {
+          const rev = String(r.dateReview || '').toLowerCase();
+          const app = String(r.dateApproved || '').toLowerCase();
+          if (fDateField === 'dateReview' && !rev.includes(fDateQuery)) return false;
+          if (fDateField === 'dateApproved' && !app.includes(fDateQuery)) return false;
+          if (fDateField === 'any' && !rev.includes(fDateQuery) && !app.includes(fDateQuery)) return false;
+        }
+
+        if (q) {
+          const haystack = [
+            r.no, r.vendor, r.projectType, r.nodeId, r.fdtId,
+            r.noDrawing, r.nodeName, r.dateReview, r.dateApproved,
+            r.remaks, r.generalStatus, r.linkGdrive
+          ].join(' ').toLowerCase();
+          if (!haystack.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function toggleVendorFilterFromChart(vendorName) {
+      const vendorSelect = document.getElementById('filterVendor');
+      if (!vendorSelect) return;
+      vendorSelect.value = vendorSelect.value === vendorName ? '' : vendorName;
+      renderTable();
+    }
+
+    function updateKpisAndCharts(filteredRows) {
+      const totalRows = filteredRows.length;
+      const totalHp = filteredRows.reduce((s, r) => s + (Number(r.totalHp) || 0), 0);
+      const totalExt = filteredRows.reduce((s, r) => s + (Number(r.hpExt) || 0), 0);
+      const totalNew = filteredRows.reduce((s, r) => s + (Number(r.hpNew) || 0), 0);
+      const totalCore = filteredRows.reduce((s, r) => s + (Number(r.kebutuhanCore) || 0), 0);
+
+      let approvedCount = 0;
+      let rejectCount = 0;
+      let otherCount = 0;
+      filteredRows.forEach(r => {
+        const lower = String(r.generalStatus || '').toLowerCase();
+        if (lower.includes('approved')) approvedCount++;
+        else if (lower.includes('reject')) rejectCount++;
+        else otherCount++;
+      });
+
+      const minNo = totalRows > 0 ? Math.min(...filteredRows.map(r => Number(r.no) || 0)) : 0;
+      const maxNo = totalRows > 0 ? Math.max(...filteredRows.map(r => Number(r.no) || 0)) : 0;
+
+      document.getElementById('kpiTotalNodes').textContent = formatNumberID(totalRows);
+      document.getElementById('kpiNodeSub').textContent = totalRows > 0 ? `Nomor ${minNo} s/d ${maxNo}` : 'Tidak ada data';
+      document.getElementById('kpiTotalHp').textContent = formatNumberID(totalHp);
+      document.getElementById('kpiHpExt').textContent = formatNumberID(totalExt);
+      document.getElementById('kpiHpNew').textContent = formatNumberID(totalNew);
+      document.getElementById('kpiCore').textContent = formatNumberID(totalCore);
+      document.getElementById('kpiApproved').textContent = formatNumberID(approvedCount);
+      document.getElementById('kpiOtherStatus').innerHTML = rejectCount > 0
+        ? `<span class="text-rose-600 dark:text-rose-400 font-semibold">Reject: ${formatNumberID(rejectCount)}</span>${otherCount > 0 ? ` &bull; Review: ${formatNumberID(otherCount)}` : ''}`
+        : `Review/Revise: ${formatNumberID(otherCount)}`;
+
+      const filteredHpEl = document.getElementById('filteredHpTotal');
+      if (filteredHpEl) filteredHpEl.textContent = formatNumberID(totalHp);
+      const filteredBadgeEl = document.getElementById('filteredRowCountBadge');
+      if (filteredBadgeEl) filteredBadgeEl.textContent = `${formatNumberID(totalRows)} / ${formatNumberID(drmRecords.length)} Baris`;
+
+      const allVendorStats = {};
+      drmRecords.forEach(r => {
+        const v = String(r.vendor || 'LAINNYA').trim();
+        if (!allVendorStats[v]) allVendorStats[v] = { nodes: 0, hp: 0 };
+        allVendorStats[v].nodes += 1;
+        allVendorStats[v].hp += Number(r.totalHp) || 0;
+      });
+      const sortedAllVendors = Object.entries(allVendorStats).sort((a, b) => b[1].nodes - a[1].nodes);
+      const activeVendorFilter = document.getElementById('filterVendor')?.value || '';
+
+      const pillsContainer = document.getElementById('vendorSummaryPills');
+      if (pillsContainer) {
+        pillsContainer.innerHTML = sortedAllVendors.map(([vName, stat]) => {
+          const isSelected = activeVendorFilter === vName;
+          const activeClass = isSelected
+            ? 'bg-cyan-500/25 border-cyan-400 text-cyan-900 dark:text-white ring-1 ring-cyan-400'
+            : 'bg-slate-100 dark:bg-[#080f1e] border-slate-300 dark:border-slate-700/80 text-slate-800 dark:text-slate-200 hover:border-cyan-500/60';
+          return `<button type="button" onclick="toggleVendorFilterFromChart('${escapeHtml(vName)}')" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${activeClass}">
+            <span class="font-bold">${escapeHtml(vName)}</span>
+            <span class="text-cyan-700 dark:text-cyan-400 ml-1">${formatNumberID(stat.nodes)} node &bull; ${formatNumberID(stat.hp)} HP</span>
+          </button>`;
+        }).join('');
+      }
+
+      if (typeof Chart === 'undefined') return;
+      const isDark = document.documentElement.classList.contains('dark');
+      const gridColor = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.08)';
+      const tickColor = isDark ? '#94a3b8' : '#475569';
+
+      // 1) Chart Ringkasan Per Vendor & Project Type (Stacked Bar)
+      const vendorMap = {};
+      const projectSet = new Set();
+      filteredRows.forEach(r => {
+        const v = String(r.vendor || 'LAINNYA').trim();
+        const p = String(r.projectType || 'MFD').trim();
+        projectSet.add(p);
+        if (!vendorMap[v]) vendorMap[v] = { totalNodes: 0, totalHp: 0, byType: {} };
+        vendorMap[v].totalNodes += 1;
+        vendorMap[v].totalHp += Number(r.totalHp) || 0;
+        vendorMap[v].byType[p] = (vendorMap[v].byType[p] || 0) + 1;
+      });
+      const vendorLabels = Object.keys(vendorMap).sort((a, b) => vendorMap[b].totalHp - vendorMap[a].totalHp);
+      const projectTypesList = Array.from(projectSet).sort();
+      const typePalette = ['#06b6d4', '#10b981', '#3b82f6', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6'];
+
+      const stackedDatasets = projectTypesList.map((pt, idx) => ({
+        label: pt,
+        data: vendorLabels.map(v => vendorMap[v].byType[pt] || 0),
+        backgroundColor: typePalette[idx % typePalette.length],
+        borderRadius: 4,
+        maxBarThickness: 42
+      }));
+
+      const ctxVendorPt = document.getElementById('vendorProjectTypeChartCanvas')?.getContext('2d');
+      if (ctxVendorPt) {
+        if (vendorProjectTypeChartInstance) vendorProjectTypeChartInstance.destroy();
+        vendorProjectTypeChartInstance = new Chart(ctxVendorPt, {
+          type: 'bar',
+          data: { labels: vendorLabels, datasets: stackedDatasets },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            onClick: (_, elements) => {
+              if (elements && elements.length > 0) {
+                const idx = elements[0].index;
+                const clickedVendor = vendorLabels[idx];
+                if (clickedVendor) toggleVendorFilterFromChart(clickedVendor);
+              }
+            },
+            plugins: {
+              legend: {
+                position: 'top',
+                labels: { color: tickColor, font: { size: 11, weight: '600' }, boxWidth: 12 }
+              },
+              tooltip: {
+                callbacks: {
+                  afterBody: (items) => {
+                    if (!items || !items.length) return '';
+                    const vName = items[0].label;
+                    const info = vendorMap[vName];
+                    return info ? `Total: ${info.totalNodes} Node (${formatNumberID(info.totalHp)} HP)` : '';
+                  }
+                }
+              }
+            },
+            scales: {
+              x: { stacked: true, ticks: { color: tickColor, font: { size: 11, weight: '700' } }, grid: { display: false } },
+              y: { stacked: true, beginAtZero: true, ticks: { color: tickColor, font: { size: 11 } }, grid: { color: gridColor } }
+            }
+          }
+        });
+      }
+
+      // 2) Chart Total HP & Jumlah Node Per Vendor
+      const ctxVendor = document.getElementById('vendorChartCanvas')?.getContext('2d');
+      if (ctxVendor) {
+        if (vendorChartInstance) vendorChartInstance.destroy();
+        vendorChartInstance = new Chart(ctxVendor, {
+          type: 'bar',
+          data: {
+            labels: vendorLabels,
+            datasets: [
+              {
+                label: 'Total HP',
+                data: vendorLabels.map(v => vendorMap[v].totalHp),
+                backgroundColor: '#10b981',
+                borderRadius: 6,
+                yAxisID: 'yHp'
+              },
+              {
+                label: 'Jumlah Node',
+                data: vendorLabels.map(v => vendorMap[v].totalNodes),
+                backgroundColor: '#06b6d4',
+                borderRadius: 6,
+                yAxisID: 'yNode'
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: {
+                position: 'top',
+                labels: { color: tickColor, font: { size: 11, weight: '600' }, boxWidth: 12 }
+              }
+            },
+            scales: {
+              x: { ticks: { color: tickColor, font: { size: 11, weight: '700' } }, grid: { display: false } },
+              yHp: {
+                type: 'linear',
+                position: 'left',
+                beginAtZero: true,
+                ticks: { color: '#10b981', font: { size: 10 } },
+                grid: { color: gridColor }
+              },
+              yNode: {
+                type: 'linear',
+                position: 'right',
+                beginAtZero: true,
+                ticks: { color: '#06b6d4', font: { size: 10 } },
+                grid: { drawOnChartArea: false }
+              }
+            }
+          }
+        });
+      }
+
+      // 3) Doughnut Status + Project Type Bars
+      const statusCounts = {
+        '0.1 On Process Review': 0,
+        '0.2 Revise By Vendor': 0,
+        '0.3 Done Approved': 0,
+        '0.5 Reject': 0
+      };
+      const ptCounts = {};
+      filteredRows.forEach(r => {
+        const st = String(r.generalStatus || '0.1 On Process Review').trim();
+        statusCounts[st] = (statusCounts[st] || 0) + 1;
+        const pt = String(r.projectType || 'MFD').trim();
+        ptCounts[pt] = (ptCounts[pt] || 0) + 1;
+      });
+
+      const statusLabels = Object.keys(statusCounts);
+      const statusValues = statusLabels.map(k => statusCounts[k]);
+      const ctxStatus = document.getElementById('statusChartCanvas')?.getContext('2d');
+      if (ctxStatus) {
+        if (statusChartInstance) statusChartInstance.destroy();
+        statusChartInstance = new Chart(ctxStatus, {
+          type: 'doughnut',
+          data: {
+            labels: statusLabels,
+            datasets: [{
+              data: statusValues,
+              backgroundColor: ['#3b82f6', '#f59e0b', '#10b981', '#ef4444'],
+              borderWidth: 0
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '66%',
+            plugins: {
+              legend: {
+                position: 'right',
+                labels: { color: tickColor, font: { size: 10 }, boxWidth: 10, padding: 8 }
+              }
+            }
+          }
+        });
+      }
+
+      const ptContainer = document.getElementById('projectTypeBars');
+      if (ptContainer) {
+        const sortedPts = Object.entries(ptCounts).sort((a, b) => b[1] - a[1]);
+        const maxPt = sortedPts.length > 0 ? sortedPts[0][1] : 1;
+        ptContainer.innerHTML = sortedPts.map(([ptName, count]) => {
+          const pct = Math.max(4, Math.round((count / maxPt) * 100));
+          return `<div>
+            <div class="flex items-center justify-between text-[11px] mb-0.5">
+              <span class="font-bold text-slate-700 dark:text-slate-300">${escapeHtml(ptName)}</span>
+              <span class="font-mono text-slate-500 dark:text-slate-400">${formatNumberID(count)} node</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div class="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400" style="width:${pct}%"></div>
+            </div>
+          </div>`;
+        }).join('');
+      }
+    }
+
+    function renderTable() {
+      const filteredRows = getFilteredRecords();
+      updateKpisAndCharts(filteredRows);
+
+      const tbody = document.getElementById('drmTableBody');
+      if (!tbody) return;
+
+      if (filteredRows.length === 0) {
+        tbody.innerHTML = `<tr>
+          <td colspan="17" class="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
+            Tidak ada baris data yang cocok dengan filter aktif.
+          </td>
+        </tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filteredRows.map(r => {
+        const coreDisplay = (r.kebutuhanCore === '' || r.kebutuhanCore === null || r.kebutuhanCore === undefined)
+          ? '-'
+          : formatNumberID(r.kebutuhanCore);
+        return `<tr class="hover:bg-slate-100/80 dark:hover:bg-slate-800/45 transition-colors">
+          <td class="px-3 py-2.5 text-center font-mono font-bold text-slate-700 dark:text-slate-300">${escapeHtml(r.no)}</td>
+          <td class="px-3 py-2.5 text-center font-bold text-slate-900 dark:text-white">${escapeHtml(r.vendor)}</td>
+          <td class="px-3 py-2.5 text-center">
+            <span class="badge-project-type px-2 py-0.5 rounded-md text-[11px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">${escapeHtml(r.projectType)}</span>
+          </td>
+          <td class="px-3 py-2.5 text-center font-mono font-semibold text-blue-600 dark:text-sky-400">${escapeHtml(r.nodeId)}</td>
+          <td class="px-3 py-2.5 text-center font-mono text-slate-700 dark:text-slate-300">${escapeHtml(r.fdtId || '-')}</td>
+          <td class="px-3 py-2.5 text-center font-mono text-slate-700 dark:text-slate-300">${escapeHtml(r.noDrawing || '-')}</td>
+          <td class="px-4 py-2.5 font-semibold text-slate-900 dark:text-slate-100">${escapeHtml(r.nodeName)}</td>
+          <td class="px-3 py-2.5 text-center font-mono text-slate-700 dark:text-slate-300">${formatNumberID(r.hpExt)}</td>
+          <td class="px-3 py-2.5 text-center font-mono font-semibold text-amber-600 dark:text-amber-400">${formatNumberID(r.hpNew)}</td>
+          <td class="px-3 py-2.5 text-center font-mono font-bold text-emerald-600 dark:text-emerald-400">${formatNumberID(r.totalHp)}</td>
+          <td class="px-3 py-2.5 text-center font-mono font-semibold text-purple-600 dark:text-purple-400">${coreDisplay}</td>
+          <td class="px-3 py-2.5 text-center text-slate-700 dark:text-slate-300">${escapeHtml(r.dateReview || '-')}</td>
+          <td class="px-3 py-2.5 text-center text-slate-700 dark:text-slate-300">${escapeHtml(r.dateApproved || '-')}</td>
+          <td class="px-4 py-2.5 text-slate-600 dark:text-slate-400">${escapeHtml(r.remaks || '-')}</td>
+          <td class="px-3 py-2.5 text-center">${formatStatusBadge(r.generalStatus)}</td>
+          <td class="px-4 py-2.5">${formatGdriveBadge(r.linkGdrive)}</td>
+          <td class="px-3 py-2.5 text-center">
+            <button type="button" onclick="openEditModal(${Number(r.no)})" title="Edit Baris No. ${Number(r.no)}" class="p-1.5 rounded-lg bg-slate-200/80 dark:bg-slate-800 hover:bg-blue-600 hover:text-white text-slate-700 dark:text-slate-300 transition cursor-pointer">
+              <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+            </button>
+          </td>
+        </tr>`;
+      }).join('');
+
+      if (typeof lucide !== 'undefined' && lucide.createIcons) {
+        lucide.createIcons();
+      }
+    }
+    window.renderTable = renderTable;
+
+    function resetFilters() {
+      const ids = ['searchInput', 'filterVendor', 'filterProjectType', 'filterStatus', 'filterDateInput'];
+      ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      const dateFieldEl = document.getElementById('filterDateField');
+      if (dateFieldEl) dateFieldEl.value = 'any';
+      renderTable();
+    }
+
+    // =========================================================================
+    // 5. MODAL ADD / EDIT RECORD (AUTOMATIC LOCKED NO)
+    // =========================================================================
+    function recalcModalTotalHp() {
+      const ext = Number(document.getElementById('fieldHpExt')?.value) || 0;
+      const nw = Number(document.getElementById('fieldHpNew')?.value) || 0;
+      const totalEl = document.getElementById('fieldTotalHp');
+      if (totalEl) totalEl.value = ext + nw;
+    }
+
+    function openAddModal() {
+      document.getElementById('modalTitle').textContent = 'Tambah Baris Baru — DAILY PROGRES REBUILD 2026';
+      document.getElementById('editOriginalNo').value = '';
+      document.getElementById('fieldNo').value = getNextAutomaticNo();
+      document.getElementById('fieldVendor').value = 'ZTE';
+      document.getElementById('fieldProjectType').value = 'MFD';
+      document.getElementById('fieldNodeId').value = '';
+      document.getElementById('fieldDateReview').value = '';
+      document.getElementById('fieldDateApproved').value = '';
+      document.getElementById('fieldFdtId').value = '';
+      document.getElementById('fieldNoDrawing').value = '';
+      document.getElementById('fieldKebutuhanCore').value = '';
+      document.getElementById('fieldNodeName').value = '';
+      document.getElementById('fieldHpExt').value = 0;
+      document.getElementById('fieldHpNew').value = 0;
+      document.getElementById('fieldTotalHp').value = 0;
+      document.getElementById('fieldGeneralStatus').value = '0.1 On Process Review';
+      document.getElementById('fieldRemaks').value = '';
+      document.getElementById('fieldLinkGdrive').value = '';
+
+      const modal = document.getElementById('recordModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function openEditModal(rowNo) {
+      const record = drmRecords.find(r => Number(r.no) === Number(rowNo));
+      if (!record) return;
+
+      document.getElementById('modalTitle').textContent = `Edit Baris No. ${record.no} — ${record.nodeId}`;
+      document.getElementById('editOriginalNo').value = record.no;
+      document.getElementById('fieldNo').value = record.no;
+      document.getElementById('fieldVendor').value = record.vendor || 'ZTE';
+      document.getElementById('fieldProjectType').value = record.projectType || 'MFD';
+      document.getElementById('fieldNodeId').value = record.nodeId || '';
+      document.getElementById('fieldDateReview').value = record.dateReview || '';
+      document.getElementById('fieldDateApproved').value = record.dateApproved || '';
+      document.getElementById('fieldFdtId').value = record.fdtId || '';
+      document.getElementById('fieldNoDrawing').value = record.noDrawing || '';
+      document.getElementById('fieldKebutuhanCore').value = record.kebutuhanCore ?? '';
+      document.getElementById('fieldNodeName').value = record.nodeName || '';
+      document.getElementById('fieldHpExt').value = Number(record.hpExt) || 0;
+      document.getElementById('fieldHpNew').value = Number(record.hpNew) || 0;
+      document.getElementById('fieldTotalHp').value = (Number(record.hpExt) || 0) + (Number(record.hpNew) || 0);
+      document.getElementById('fieldGeneralStatus').value = record.generalStatus || '0.1 On Process Review';
+      document.getElementById('fieldRemaks').value = record.remaks || '';
+      document.getElementById('fieldLinkGdrive').value = record.linkGdrive || '';
+
+      const modal = document.getElementById('recordModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeRecordModal() {
+      const modal = document.getElementById('recordModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      closeCalendarPicker();
+    }
+
+    async function handleSaveRecord(event) {
+      event.preventDefault();
+      const origNoStr = document.getElementById('editOriginalNo').value;
+      const isEdit = origNoStr !== '';
+      const assignedNo = isEdit ? Number(origNoStr) : getNextAutomaticNo();
+
+      const hpExt = Number(document.getElementById('fieldHpExt').value) || 0;
+      const hpNew = Number(document.getElementById('fieldHpNew').value) || 0;
+      const coreRaw = document.getElementById('fieldKebutuhanCore').value;
+
+      const updatedObj = {
+        no: assignedNo,
+        vendor: document.getElementById('fieldVendor').value.trim().toUpperCase(),
+        projectType: document.getElementById('fieldProjectType').value.trim().toUpperCase(),
+        nodeId: document.getElementById('fieldNodeId').value.trim().toUpperCase(),
+        fdtId: document.getElementById('fieldFdtId').value.trim().toUpperCase(),
+        noDrawing: document.getElementById('fieldNoDrawing').value.trim(),
+        nodeName: document.getElementById('fieldNodeName').value.trim().toUpperCase(),
+        hpExt,
+        hpNew,
+        totalHp: hpExt + hpNew,
+        kebutuhanCore: coreRaw === '' ? '' : Number(coreRaw),
+        dateReview: document.getElementById('fieldDateReview').value.trim(),
+        dateApproved: document.getElementById('fieldDateApproved').value.trim(),
+        remaks: document.getElementById('fieldRemaks').value.trim(),
+        generalStatus: document.getElementById('fieldGeneralStatus').value.trim(),
+        linkGdrive: document.getElementById('fieldLinkGdrive').value.trim()
+      };
+
+      if (isEdit) {
+        const idx = drmRecords.findIndex(r => Number(r.no) === assignedNo);
+        if (idx >= 0) drmRecords[idx] = updatedObj;
+        else drmRecords.push(updatedObj);
+      } else {
+        drmRecords.push(updatedObj);
+      }
+
+      drmRecords.sort((a, b) => Number(a.no) - Number(b.no));
+      saveRecordsToBrowserStorage();
+      populateFilters();
+      renderTable();
+      closeRecordModal();
+
+      if (typeof window.persistRecordToCloud === 'function') {
+        await window.persistRecordToCloud(updatedObj);
+      }
+      showToast(isEdit
+        ? `Data No. ${assignedNo} (${updatedObj.nodeId}) diperbarui!`
+        : `Baris baru No. ${assignedNo} (${updatedObj.nodeId}) ditambahkan!`
+      );
+    }
+
+    // =========================================================================
+    // 6. INDONESIAN CALENDAR POPUP PICKER
+    // =========================================================================
+    let activeCalInputId = null;
+    let calCurrentYear = 2026;
+    let calCurrentMonth = 11; // Desember
+
+    function openCalendarPicker(inputId, triggerBtn) {
+      activeCalInputId = inputId;
+      const popup = document.getElementById('calendarPopup');
+      if (!popup) return;
+
+      renderCalendarGrid();
+      popup.classList.remove('hidden');
+
+      if (triggerBtn && triggerBtn.getBoundingClientRect) {
+        const rect = triggerBtn.getBoundingClientRect();
+        const top = Math.min(window.innerHeight - 270, rect.bottom + 6);
+        const left = Math.max(8, Math.min(window.innerWidth - 268, rect.right - 256));
+        popup.style.top = `${top}px`;
+        popup.style.left = `${left}px`;
+      }
+    }
+
+    function closeCalendarPicker() {
+      const popup = document.getElementById('calendarPopup');
+      if (popup) popup.classList.add('hidden');
+      activeCalInputId = null;
+    }
+
+    function shiftCalendarMonth(delta) {
+      calCurrentMonth += delta;
+      if (calCurrentMonth < 0) {
+        calCurrentMonth = 11;
+        calCurrentYear -= 1;
+      } else if (calCurrentMonth > 11) {
+        calCurrentMonth = 0;
+        calCurrentYear += 1;
+      }
+      renderCalendarGrid();
+    }
+
+    function renderCalendarGrid() {
+      const labelEl = document.getElementById('calMonthYearLabel');
+      const gridEl = document.getElementById('calDaysGrid');
+      if (!labelEl || !gridEl) return;
+
+      labelEl.textContent = `${MONTHS_ID[calCurrentMonth]} ${calCurrentYear}`;
+      const firstDay = new Date(calCurrentYear, calCurrentMonth, 1).getDay();
+      const daysInMonth = new Date(calCurrentYear, calCurrentMonth + 1, 0).getDate();
+
+      let cellsHtml = '';
+      for (let i = 0; i < firstDay; i++) {
+        cellsHtml += '<span></span>';
+      }
+      for (let day = 1; day <= daysInMonth; day++) {
+        cellsHtml += `<button type="button" onclick="pickCalendarDay(${day})" class="py-1.5 rounded-lg hover:bg-blue-600 hover:text-white text-slate-700 dark:text-slate-200 font-medium cursor-pointer">${day}</button>`;
+      }
+      gridEl.innerHTML = cellsHtml;
+    }
+
+    function pickCalendarDay(day) {
+      if (!activeCalInputId) return;
+      const targetInput = document.getElementById(activeCalInputId);
+      if (targetInput) {
+        targetInput.value = `${day} ${MONTHS_ID[calCurrentMonth]} ${calCurrentYear}`;
+        if (activeCalInputId === 'filterDateInput') {
+          renderTable();
+        }
+      }
+      closeCalendarPicker();
+    }
+
+    function selectCalendarToday() {
+      const now = new Date();
+      calCurrentYear = now.getFullYear();
+      calCurrentMonth = now.getMonth();
+      pickCalendarDay(now.getDate());
+    }
+
+    // =========================================================================
+    // 7. CHART TOGGLE, THEME TOGGLE & EXPORT EXCEL (.XLSX)
+    // =========================================================================
+    function toggleChartSection() {
+      const section = document.getElementById('chartSection');
+      const label = document.getElementById('toggleChartLabel');
+      const icon = document.getElementById('toggleChartIcon');
+      if (!section) return;
+
+      const isHidden = section.classList.toggle('hidden');
+      if (label) label.textContent = isHidden ? 'Tampilkan Chart' : 'Sembunyikan Chart';
+      if (icon) icon.setAttribute('data-lucide', isHidden ? 'eye' : 'eye-off');
+      if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+    }
+
+    function toggleTheme() {
+      const htmlEl = document.documentElement;
+      const isDark = htmlEl.classList.toggle('dark');
+      const iconEl = document.getElementById('themeToggleIcon');
+      if (iconEl) iconEl.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+      if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+      renderTable();
+    }
+
+    function exportToExcel() {
+      if (typeof XLSX === 'undefined') {
+        showToast('Library Excel belum siap, coba beberapa detik lagi.');
+        return;
+      }
+      const rows = getFilteredRecords();
+      const exportData = rows.map(r => ({
+        'NO': Number(r.no) || 0,
+        'VENDOR': r.vendor || '',
+        'PROJECT TYPE': r.projectType || '',
+        'NODE ID': r.nodeId || '',
+        'FDT ID': r.fdtId || '',
+        'NO DRAWING': r.noDrawing || '',
+        'NODE NAME': r.nodeName || '',
+        'HP EXT': Number(r.hpExt) || 0,
+        'HP NEW': Number(r.hpNew) || 0,
+        'TOTAL HP': Number(r.totalHp) || 0,
+        'KEBUTUHAN CORE': r.kebutuhanCore === '' ? '' : Number(r.kebutuhanCore),
+        'DATE REVIEW': r.dateReview || '',
+        'DATE APPROVED': r.dateApproved || '',
+        'REMAKS': r.remaks || '',
+        'GENERAL STATUS': r.generalStatus || '',
+        'LINK GDRIVE VENDOR': r.linkGdrive || ''
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(exportData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'DAILY PROGRES REBUILD 2026');
+      XLSX.writeFile(wb, 'DAILY_DRM_REBUILD_RAMADHANFSH_2026.xlsx');
+      showToast(`Export ${rows.length} baris ke Excel berhasil!`);
+    }
+
+    function parseExcelNumber(val) {
+      if (typeof val === 'number') return isNaN(val) ? 0 : val;
+      const cleaned = String(val ?? '').replace(/[^\d.-]/g, '');
+      const parsed = Number(cleaned);
+      return isNaN(parsed) ? 0 : parsed;
+    }
+
+    function parseExcelDateCell(cell, rawVal) {
+      if (cell && cell.t === 'n' && typeof XLSX !== 'undefined' && XLSX.SSF) {
+        const parsedDate = XLSX.SSF.parse_date_code(cell.v);
+        if (parsedDate && parsedDate.y && parsedDate.m && parsedDate.d) {
+          return `${parsedDate.d} ${MONTHS_ID[parsedDate.m - 1]} ${parsedDate.y}`;
+        }
+      }
+      return String(rawVal ?? '').trim();
+    }
+
+    async function handleExcelSyncUpload(event) {
+      const file = event?.target?.files?.[0];
+      if (!file || typeof XLSX === 'undefined') return;
+      try {
+        const arrayBuf = await file.arrayBuffer();
+        const wb = XLSX.read(arrayBuf, { type: 'array' });
+        const targetSheetName = wb.SheetNames.find(name => /daily|drm|progres|rebuild/i.test(name)) || wb.SheetNames[0];
+        const ws = wb.Sheets[targetSheetName];
+        const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+
+        let headerRowIdx = -1;
+        for (let r = 0; r < Math.min(matrix.length, 25); r++) {
+          const rowNorm = matrix[r].map(c => String(c || '').trim().toUpperCase().replace(/\s+/g, ' '));
+          if (rowNorm.includes('NO') && (rowNorm.includes('VENDOR') || rowNorm.includes('NODE ID'))) {
+            headerRowIdx = r;
+            break;
+          }
+        }
+        if (headerRowIdx < 0) {
+          showToast('Header kolom Excel (NO, VENDOR, NODE ID) tidak ditemukan.');
+          event.target.value = '';
+          return;
+        }
+
+        const headers = matrix[headerRowIdx].map(c => String(c || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim());
+        const findCol = (aliases) => headers.findIndex(h => aliases.includes(h));
+
+        const colNo = findCol(['NO']);
+        const colVendor = findCol(['VENDOR']);
+        const colProject = findCol(['PROJECT TYPE', 'PROJECT']);
+        const colNodeId = findCol(['NODE ID', 'NODEID']);
+        const colFdtId = findCol(['FDT ID', 'FDTID']);
+        const colDrawing = findCol(['NO DRAWING', 'DRAWING']);
+        const colNodeName = findCol(['NODE NAME', 'NODENAME']);
+        const colHpExt = findCol(['HP EXT', 'HPEXT']);
+        const colHpNew = findCol(['HP NEW', 'HPNEW']);
+        const colTotalHp = findCol(['TOTAL HP', 'TOTALHP']);
+        const colCore = findCol(['KEBUTUHAN CORE', 'CORE']);
+        const colRev = findCol(['DATE REVIEW', 'TGL REVIEW']);
+        const colApp = findCol(['DATE APPROVED', 'TGL APPROVED']);
+        const colRemaks = findCol(['REMAKS', 'REMARKS', 'KETERANGAN']);
+        const colStatus = findCol(['GENERAL STATUS', 'STATUS']);
+        const colLink = findCol(['LINK GDRIVE VENDOR', 'LINK GDRIVE', 'GDRIVE']);
+
+        const syncedList = [];
+        for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+          const row = matrix[r];
+          const rowNo = parseExcelNumber(colNo >= 0 ? row[colNo] : 0);
+          const nodeIdVal = colNodeId >= 0 ? String(row[colNodeId] || '').trim() : '';
+          if (rowNo <= 0 || !nodeIdVal) continue;
+
+          const hpExt = colHpExt >= 0 ? parseExcelNumber(row[colHpExt]) : 0;
+          const hpNew = colHpNew >= 0 ? parseExcelNumber(row[colHpNew]) : 0;
+          const totalHpCell = colTotalHp >= 0 ? parseExcelNumber(row[colTotalHp]) : 0;
+          const totalHp = totalHpCell > 0 ? totalHpCell : (hpExt + hpNew);
+
+          const revCellAddr = colRev >= 0 ? XLSX.utils.encode_cell({ r, c: colRev }) : null;
+          const appCellAddr = colApp >= 0 ? XLSX.utils.encode_cell({ r, c: colApp }) : null;
+          const linkCellAddr = colLink >= 0 ? XLSX.utils.encode_cell({ r, c: colLink }) : null;
+          const linkCell = linkCellAddr ? ws[linkCellAddr] : null;
+          const linkHref = (linkCell && linkCell.l && linkCell.l.Target)
+            ? String(linkCell.l.Target).trim()
+            : (colLink >= 0 ? String(row[colLink] || '').trim() : '');
+
+          const coreRaw = colCore >= 0 ? row[colCore] : '';
+          syncedList.push({
+            no: rowNo,
+            vendor: colVendor >= 0 ? String(row[colVendor] || '').trim().toUpperCase() : '',
+            projectType: colProject >= 0 ? String(row[colProject] || '').trim().toUpperCase() : '',
+            nodeId: nodeIdVal.toUpperCase(),
+            fdtId: colFdtId >= 0 ? String(row[colFdtId] || '').trim().toUpperCase() : '',
+            noDrawing: colDrawing >= 0 ? String(row[colDrawing] || '').trim() : '',
+            nodeName: colNodeName >= 0 ? String(row[colNodeName] || '').trim().toUpperCase() : '',
+            hpExt,
+            hpNew,
+            totalHp,
+            kebutuhanCore: coreRaw === '' ? '' : parseExcelNumber(coreRaw),
+            dateReview: revCellAddr ? parseExcelDateCell(ws[revCellAddr], row[colRev]) : '',
+            dateApproved: appCellAddr ? parseExcelDateCell(ws[appCellAddr], row[colApp]) : '',
+            remaks: colRemaks >= 0 ? String(row[colRemaks] || '').trim() : '',
+            generalStatus: colStatus >= 0 ? String(row[colStatus] || '').trim() : '0.1 On Process Review',
+            linkGdrive: linkHref
+          });
+        }
+
+        if (syncedList.length > 0) {
+          syncedList.sort((a, b) => a.no - b.no);
+          drmRecords.splice(0, drmRecords.length, ...syncedList);
+          saveRecordsToBrowserStorage();
+          populateFilters();
+          renderTable();
+          if (typeof window.syncAllRecordsToCloud === 'function') {
+            await window.syncAllRecordsToCloud();
+          }
+          const sumHp = syncedList.reduce((acc, item) => acc + item.totalHp, 0);
+          showToast(`Sinkronisasi ${syncedList.length} baris berhasil! Total HP: ${formatNumberID(sumHp)}`);
+        } else {
+          showToast('Tidak ada baris valid yang ditemukan di file Excel.');
+        }
+      } catch (err) {
+        console.error('Gagal membaca Excel:', err);
+        showToast('Gagal membaca file Excel.');
+      } finally {
+        event.target.value = '';
+      }
+    }
+
+    // =========================================================================
+    // 8. INITIALIZE APPLICATION ON LOAD
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      loadSavedBrandLogo();
+      populateFilters();
+      renderTable();
+      if (typeof lucide !== 'undefined' && lucide.createIcons) {
+        lucide.createIcons();
+      }
+    });
+  </script>
+</body>
+</html>
