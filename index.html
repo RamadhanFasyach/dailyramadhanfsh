@@ -31,25 +31,9 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
 
-  <!-- Firebase Cloud Sync (Optional when hosted online) -->
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, collection, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
-    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-    const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
-    const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
-
-    let db = null;
-    let auth = null;
-    let currentUser = null;
-    let hasSeededInitialData = false;
-
-    function getRecordsCollectionRef() {
-      if (!db || !currentUser) return null;
-      return collection(db, 'artifacts', appId, 'public', 'data', 'daily_drm_records');
-    }
+  <!-- Google Sheets Cloud Database Sync -->
+  <script>
+    const GOOGLE_SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbwBEMunfugVXRsqcR6fQV-MFiMKIphPjjuJMT_XeSgWm8s0dG-sjQjinjNZqVjMmDqO/exec';
 
     async function persistRecordToCloud(record) {
       try {
@@ -58,39 +42,30 @@
         }
       } catch (_) {}
 
-      if (!currentUser || !db) return false;
+      if (!GOOGLE_SHEETS_API_URL) return false;
+
       try {
-        const docId = `row_${String(record.no).padStart(4, '0')}`;
-        const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'daily_drm_records', docId);
-        await setDoc(docRef, {
-          no: Number(record.no) || 0,
-          vendor: String(record.vendor || ''),
-          projectType: String(record.projectType || ''),
-          nodeId: String(record.nodeId || ''),
-          fdtId: String(record.fdtId || ''),
-          noDrawing: String(record.noDrawing || ''),
-          nodeName: String(record.nodeName || ''),
-          hpExt: Number(record.hpExt) || 0,
-          hpNew: Number(record.hpNew) || 0,
-          totalHp: Number(record.totalHp) || 0,
-          kebutuhanCore: record.kebutuhanCore ?? '',
-          dateReview: String(record.dateReview || ''),
-          dateApproved: String(record.dateApproved || ''),
-          remaks: String(record.remaks || ''),
-          generalStatus: String(record.generalStatus || ''),
-          linkGdrive: String(record.linkGdrive || ''),
-          updatedAt: Date.now()
-        }, { merge: true });
         if (typeof window.updateAutosaveIndicator === 'function') {
-          window.updateAutosaveIndicator('Tersimpan Cloud & Browser');
+          window.updateAutosaveIndicator('Menyimpan ke Sheets...');
+        }
+        await fetch(GOOGLE_SHEETS_API_URL, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'upsert', data: record })
+        });
+        if (typeof window.updateAutosaveIndicator === 'function') {
+          window.updateAutosaveIndicator('Tersimpan di Google Sheets');
         }
         return true;
       } catch (err) {
-        console.error('Gagal menyimpan ke Firestore:', err);
+        console.error('Gagal menyimpan ke Google Sheets:', err);
+        if (typeof window.updateAutosaveIndicator === 'function') {
+          window.updateAutosaveIndicator('Gagal Sync Sheets (Tersimpan Lokal)');
+        }
         return false;
       }
     }
-
     window.persistRecordToCloud = persistRecordToCloud;
 
     async function syncAllRecordsToCloud() {
@@ -100,103 +75,96 @@
         }
       } catch (_) {}
 
-      if (!currentUser || !db || !Array.isArray(window.drmRecords)) {
+      if (!GOOGLE_SHEETS_API_URL || !Array.isArray(window.drmRecords)) {
         return { synced: 0, mode: 'browser' };
       }
 
-      let syncedCount = 0;
-      for (const rec of window.drmRecords) {
-        const ok = await persistRecordToCloud(rec);
-        if (ok) syncedCount++;
+      try {
+        if (typeof window.updateAutosaveIndicator === 'function') {
+          window.updateAutosaveIndicator('Menyinkronkan ke Sheets...');
+        }
+        await fetch(GOOGLE_SHEETS_API_URL, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'syncAll', data: window.drmRecords })
+        });
+        if (typeof window.updateAutosaveIndicator === 'function') {
+          window.updateAutosaveIndicator('Tersimpan di Google Sheets');
+        }
+        return { synced: window.drmRecords.length, mode: 'sheets' };
+      } catch (err) {
+        console.error('Gagal sinkronisasi semua ke Google Sheets:', err);
+        return { synced: 0, mode: 'error' };
       }
-      return { synced: syncedCount, mode: 'cloud' };
     }
     window.syncAllRecordsToCloud = syncAllRecordsToCloud;
 
-    async function initCloudPersistence() {
-      if (!firebaseConfig) {
-        if (typeof window.updateAutosaveIndicator === 'function') {
-          window.updateAutosaveIndicator('Autosave Browser Aktif');
-        }
-        return;
-      }
+    async function loadRecordsFromGoogleSheets() {
+      if (!GOOGLE_SHEETS_API_URL) return;
       try {
-        const app = initializeApp(firebaseConfig);
-        auth = getAuth(app);
-        db = getFirestore(app);
-
-        if (initialAuthToken) {
-          await signInWithCustomToken(auth, initialAuthToken);
-        } else {
-          await signInAnonymously(auth);
+        if (typeof window.updateAutosaveIndicator === 'function') {
+          window.updateAutosaveIndicator('Memuat data Sheets...');
         }
-        currentUser = auth.currentUser;
-        if (!currentUser) return;
+        const res = await fetch(GOOGLE_SHEETS_API_URL);
+        const json = await res.json();
 
-        const colRef = getRecordsCollectionRef();
-        if (!colRef) return;
-
-        onSnapshot(colRef, async (snapshot) => {
-          if (snapshot.empty) {
-            if (!hasSeededInitialData && Array.isArray(window.drmRecords)) {
-              hasSeededInitialData = true;
-              for (const rec of window.drmRecords) {
-                await persistRecordToCloud(rec);
-              }
-            }
+        if (json && json.status === 'success' && Array.isArray(json.data)) {
+          if (json.data.length === 0 && Array.isArray(window.drmRecords) && window.drmRecords.length > 0) {
+            await syncAllRecordsToCloud();
             return;
           }
 
-          const cloudMap = new Map();
-          snapshot.forEach((docSnap) => {
-            const d = docSnap.data();
-            if (d && typeof d.no !== 'undefined') {
-              cloudMap.set(Number(d.no), {
-                no: Number(d.no),
-                vendor: d.vendor || '',
-                projectType: d.projectType || '',
-                nodeId: d.nodeId || '',
-                fdtId: d.fdtId || '',
-                noDrawing: d.noDrawing || '',
-                nodeName: d.nodeName || '',
-                hpExt: Number(d.hpExt) || 0,
-                hpNew: Number(d.hpNew) || 0,
-                totalHp: Number(d.totalHp) || 0,
-                kebutuhanCore: d.kebutuhanCore ?? '',
-                dateReview: d.dateReview || '',
-                dateApproved: d.dateApproved || '',
-                remaks: d.remaks || '',
-                generalStatus: d.generalStatus || '',
-                linkGdrive: d.linkGdrive || ''
-              });
-            }
-          });
+          if (json.data.length > 0 && Array.isArray(window.drmRecords)) {
+            const sheetRecords = json.data.map(d => {
+              const hpExt = Number(d.hpExt) || 0;
+              const hpNew = Number(d.hpNew) || 0;
+              const rawTotal = Number(d.totalHp);
+              return {
+                no: Number(d.no) || 0,
+                vendor: String(d.vendor || ''),
+                projectType: String(d.projectType || ''),
+                nodeId: String(d.nodeId || ''),
+                fdtId: String(d.fdtId || ''),
+                noDrawing: String(d.noDrawing || ''),
+                nodeName: String(d.nodeName || ''),
+                hpExt,
+                hpNew,
+                totalHp: (!isNaN(rawTotal) && rawTotal > 0) ? rawTotal : (hpExt + hpNew),
+                kebutuhanCore: (d.kebutuhanCore === '' || d.kebutuhanCore === null || d.kebutuhanCore === undefined)
+                  ? ''
+                  : (Number(d.kebutuhanCore) || 0),
+                dateReview: String(d.dateReview || ''),
+                dateApproved: String(d.dateApproved || ''),
+                remaks: String(d.remaks || ''),
+                generalStatus: String(d.generalStatus || ''),
+                linkGdrive: String(d.linkGdrive || '')
+              };
+            }).filter(r => r.no > 0);
 
-          if (cloudMap.size > 0 && Array.isArray(window.drmRecords)) {
-            const merged = window.drmRecords.map(item =>
-              cloudMap.has(Number(item.no)) ? cloudMap.get(Number(item.no)) : item
-            );
-            const existingNos = new Set(merged.map(r => Number(r.no)));
-            cloudMap.forEach((val, key) => {
-              if (!existingNos.has(key)) merged.push(val);
-            });
-            merged.sort((a, b) => Number(a.no) - Number(b.no));
-            window.drmRecords.splice(0, window.drmRecords.length, ...merged);
+            sheetRecords.sort((a, b) => a.no - b.no);
+            window.drmRecords.splice(0, window.drmRecords.length, ...sheetRecords);
             if (typeof window.saveRecordsToBrowserStorage === 'function') {
               window.saveRecordsToBrowserStorage();
             }
             if (typeof window.populateFilters === 'function') window.populateFilters();
             if (typeof window.renderTable === 'function') window.renderTable();
           }
-        }, (err) => {
-          console.error('Kesalahan sinkronisasi Firestore:', err);
-        });
+        }
+        if (typeof window.updateAutosaveIndicator === 'function') {
+          window.updateAutosaveIndicator('Tersimpan di Google Sheets');
+        }
       } catch (err) {
-        console.error('Inisialisasi cloud storage gagal:', err);
+        console.error('Gagal memuat dari Google Sheets:', err);
+        if (typeof window.updateAutosaveIndicator === 'function') {
+          window.updateAutosaveIndicator('Mode Offline (Browser)');
+        }
       }
     }
 
-    initCloudPersistence();
+    window.addEventListener('DOMContentLoaded', () => {
+      loadRecordsFromGoogleSheets();
+    });
   </script>
 
   <style>
